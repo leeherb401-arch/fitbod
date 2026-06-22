@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CoreUnity — Master Your Health. One Score.</title>
+  <meta name="description" content="CoreUnity unifies your Apple Watch, Garmin, Fitbit, and more into a single Body Resonance Score. AI-powered insights. End-to-end encrypted.">
+  <meta property="og:title" content="CoreUnity — Master Your Health. One Score.">
+  <meta property="og:description" content="Unified health intelligence from all your wearables. One score to understand your well-being.">
+  <meta property="og:image" content="/marketing/images/fitbod-hero-banner.png">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="CoreUnity — Master Your Health. One Score.">
+  <meta name="twitter:description" content="Unified health intelligence from all your wearables.">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" href="/favicon.ico" type="image/x-icon">
+</head>
+<body>
+  <!-- Navigation -->
+  <nav class="nav">
+    <div class="nav-inner">
+      <div class="nav-logo">🫀 CoreUnity<span>.</span></div>
+      <div class="nav-links" id="navLinks">
+        <a href="#problem">Problem</a>
+        <a href="#features">Features</a>
+        <a href="#blog">Blog</a>
+        <a href="#pricing">Pricing</a>
+        <a href="#waitlist" class="nav-cta">Join Waitlist</a>
+      </div>
+      <button class="mobile-menu-btn" onclick="toggleMobileMenu()">☰</button>
+    </div>
+  </nav>
+
+  <!-- Hero Section -->
+  <section class="hero">
+    <div class="hero-content">
+      <div class="hero-left">
+        <div class="hero-badge">
+          <span>🫀</span>
+          <span>Launching Soon</span>
+        </div>
+        <h1>
+          Master Your Health.<br>
+          <span class="highlight">One Score.</span>
+        </h1>
+        <p>
+          CoreUnity unifies your wearables into a single Body Resonance Score. 
+          Powered by AI, protected by End-to-End Encryption.
+        </p>
+        <div class="hero-cta-row">
+          <a href="#waitlist" class="btn btn-primary">🎯 Join the Waitlist</a>
+          <a href="#features" class="btn btn-secondary">Learn More →</a>
+        </div>
+        <div class="hero-stats">
+          <div>
+            <div class="hero-stat-value">847+</div>
+            <div class="hero-stat-label">Early Adopters</div>
+          </div>
+          <div>
+            <div class="hero-stat-value">5+</div>
+            <div class="hero-stat-label">Wearables Supported</div>
+          </div>
+          <div>
+            <div class="hero-stat-value">E2E</div>
+            <div class="hero-stat-label">Encrypted</div>
+          </div>
+        </div>
+      </div>
+      <div class="hero-right">
+        <div class="gauge-container">
+          <svg class="gauge-svg" viewBox="0 0 260 260">
+            <circle class="gauge-bg" cx="130" cy="130" r="120"/>
+            <circle class="gauge-fill" id="gaugeArc" cx="130" cy="130" r="120"/>
+          </svg>
+          <div class="gauge-center">
+            <div class="gauge-score" id="gaugeScore">84</div>
+            <div class="gauge-label">Body Resonance</div>
+            <div class="gauge-status">Optimal</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Problem Section -->
+  <section class="section" id="problem">
+    <div class="section-header">
+      <h2>Stop Jumping Between Apps</h2>
+      <p>Your health data is scattered across platforms that don't talk to each other. CoreUnity brings it all together.</p>
+    </div>
+    <div class="problem-grid">
+      <div class="problem-left">
+        <div class="problem-logos">
+          <div class="problem-logo">🍎</div>
+          <div class="problem-logo">⌚</div>
+          <div class="problem-logo">📱</div>
+          <div class="problem-logo">💍</div>
+          <div class="problem-logo">🏃</div>
+          <div class="problem-logo">❤️</div>
+        </div>
+        <div class="problem-arrow">↓</div>
+        <div class="problem-logos">
+          <div class="problem-logo" style="border-color: var(--primary);">🫀</div>
+        </div>
+      </div>
+      <div class="problem-right">
+        <h3>Your Data Should Work Together</h3>
+        <p>
+          Apple Watch tracks your activity. Oura Ring logs your sleep. Your BP monitor syncs to a different app entirely.
+          You're missing the connections that matter most — because your data never meets.
+        </p>
+        <p>
+          CoreUnity aggregates everything into one unified dashboard. Sleep, activity, mood, blood pressure, nutrition — 
+          all synced, all connected, all in one place.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- BRS Highlight Section -->
+  <div class="highlight-section">
+    <div class="highlight-inner">
+      <div class="highlight-animation">
+        <div class="gauge-demo">
+          <div class="gauge-demo-inner">
+            <div class="gauge-demo-score">84</div>
+            <div class="gauge-demo-label">Body Resonance</div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <h2 style="font-size:28px;font-weight:800;margin-bottom:16px;">The Pulse of Your <span style="color:var(--primary);">Well-being</span></h2>
+        <p style="color:var(--text-muted);font-size:16px;line-height:1.7;margin-bottom:20px;">
+          Our proprietary algorithm transforms sleep, activity, mood, blood pressure, and nutrition into a single 0-100 score. 
+          Know exactly where you stand every morning.
+        </p>
+        <div style="display:flex;gap:24px;flex-wrap:wrap;">
+          <div><strong style="color:var(--primary);font-size:18px;">40%</strong><br><span style="color:var(--text-dim);font-size:12px;">Sleep</span></div>
+          <div><strong style="color:var(--primary);font-size:18px;">30%</strong><br><span style="color:var(--text-dim);font-size:12px;">Activity</span></div>
+          <div><strong style="color:var(--primary);font-size:18px;">30%</strong><br><span style="color:var(--text-dim);font-size:12px;">Vitality</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Features Section -->
+  <section class="section" id="features">
+    <div class="section-header">
+      <h2>Intelligence That Connects the Dots</h2>
+      <p>Beyond a score — insights that help you understand the hidden relationships in your health data.</p>
+    </div>
+    <div class="features-grid">
+      <div class="feature-card">
+        <div class="feature-icon brs">🫀</div>
+        <h3>Body Resonance Score</h3>
+        <p>A single 0-100 number that synthesizes all your health signals into one actionable metric. Check it daily to track your holistic well-being.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon corr">🔗</div>
+        <h3>Correlation Engine</h3>
+        <p>Discover hidden connections your individual apps miss. "Sleep less than 6 hours → BP +8mmHg next morning." Data that changes behavior.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon ai">🤖</div>
+        <h3>AI-Powered Insights</h3>
+        <p>Daily AI-generated briefs that explain your health trends, predict fatigue, and suggest actionable refinements.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon predict">🔮</div>
+        <h3>Predictive Analytics</h3>
+        <p>Premium feature that projects weight trends, fatigue risk, and future scores based on your historical patterns and current habits.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon privacy">🔒</div>
+        <h3>Zero-Knowledge Privacy</h3>
+        <p>End-to-end encrypted by default. We physically cannot read your health data — it's yours and yours alone.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon insight">📊</div>
+        <h3>Multi-Source Sync</h3>
+        <p>Connect Apple Health, Google Fit, Fitbit, Garmin, and more. All your data, one dashboard, infinite clarity.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Correlation Highlight -->
+  <div class="highlight-section">
+    <div class="highlight-inner">
+      <div>
+        <h2 style="font-size:28px;font-weight:800;margin-bottom:16px;">Understand the <span style="color:var(--primary);">"Why"</span></h2>
+        <p style="color:var(--text-muted);font-size:16px;line-height:1.7;margin-bottom:20px;">
+          Does your 6-hour sleep cause a 10% mood dip? Does high activity today predict fatigue tomorrow? 
+          CoreUnity's Correlation Engine finds the hidden links your other apps miss.
+        </p>
+      </div>
+      <div class="corr-visual">
+        <h4>Sleep vs. Mood Correlation</h4>
+        <div class="corr-chart" id="corrChart"></div>
+        <div class="corr-insight">
+          <span class="corr-insight-icon">💡</span>
+          <span class="corr-insight-text">
+            <strong>Insight:</strong> On nights you sleep 7+ hours, your mood score is <strong>18% higher</strong> the next day.
+          </span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pricing Section -->
+  <section class="section" id="pricing">
+    <div class="section-header">
+      <div class="ph-badge">🚀 Coming Soon on Product Hunt</div>
+      <h2>Simple, Transparent Pricing</h2>
+      <p>Start free. Upgrade when you're ready for predictive intelligence.</p>
+    </div>
+    <div class="pricing-grid">
+      <div class="pricing-card">
+        <div class="pricing-name">Free</div>
+        <div class="pricing-price"><sup>$</sup>0</div>
+        <div class="pricing-period">Forever free</div>
+        <ul class="pricing-features">
+          <li><span class="check">✓</span> Body Resonance Score</li>
+          <li><span class="check">✓</span> Basic dashboard</li>
+          <li><span class="check">✓</span> 7-day history</li>
+          <li><span class="check">✓</span> 3 correlation insights / week</li>
+          <li><span class="x">✗</span> Predictive analytics</li>
+          <li><span class="x">✗</span> AI Coach</li>
+          <li><span class="x">✗</span> Unlimited history</li>
+        </ul>
+        <a href="#waitlist" class="btn btn-secondary" style="width:100%;justify-content:center;">Get Started</a>
+      </div>
+      <div class="pricing-card featured">
+        <div class="pricing-badge">BEST VALUE</div>
+        <div class="pricing-name">Premium</div>
+        <div class="pricing-price"><sup>$</sup>9<span style="font-size:18px;color:var(--text-dim);">.99</span></div>
+        <div class="pricing-period">per month — or $79.99/year (save 33%)</div>
+        <ul class="pricing-features">
+          <li class="featured-item"><span class="check">✓</span> Everything in Free</li>
+          <li class="featured-item"><span class="check">✓</span> <strong>Predictive analytics</strong> — weight projection, fatigue alerts</li>
+          <li class="featured-item"><span class="check">✓</span> <strong>AI Coach</strong> — personalized weekly briefs</li>
+          <li class="featured-item"><span class="check">✓</span> <strong>What-If Simulator</strong> — see how changes affect your score</li>
+          <li class="featured-item"><span class="check">✓</span> Unlimited historical data & overlays</li>
+          <li class="featured-item"><span class="check">✓</span> Priority support</li>
+        </ul>
+        <a href="#waitlist" class="btn btn-primary" style="width:100%;justify-content:center;margin-top:8px;">
+          🎯 Join Waitlist — Lock in $4.99/mo
+        </a>
+        <p style="font-size:11px;color:var(--text-dim);margin-top:8px;">First 10,000 users get lifetime discount 🚀</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Waitlist Section -->
+  <section class="waitlist-section" id="waitlist">
+    <div class="waitlist-inner">
+      <h2>Be First to Experience CoreUnity</h2>
+      <p>Join 847+ early adopters. Get early access and lock in founder pricing.</p>
+      <div class="waitlist-form" id="waitlistForm">
+        <input type="email" class="waitlist-input" id="waitlistEmail" placeholder="Enter your email" required>
+        <button class="waitlist-btn" id="waitlistBtn" onclick="submitWaitlist()">Join the Waitlist</button>
+      </div>
+      <div class="waitlist-error" id="waitlistError">Please enter a valid email address</div>
+      <div class="waitlist-success" id="waitlistSuccess">
+        <div class="waitlist-success-icon">🎉</div>
+        <h3>You're on the List!</h3>
+        <p>We'll notify you at <span id="successEmail" style="color:var(--primary);font-weight:600;"></span> when CoreUnity launches.</p>
+      </div>
+      <div class="waitlist-social-proof">
+        <div class="waitlist-avatars">
+          <div class="waitlist-avatar" style="background:#10B981;z-index:5;">A</div>
+          <div class="waitlist-avatar" style="background:#8B5CF6;z-index:4;">M</div>
+          <div class="waitlist-avatar" style="background:#F59E0B;z-index:3;">K</div>
+          <div class="waitlist-avatar" style="background:#3B82F6;z-index:2;">J</div>
+          <div class="waitlist-avatar" style="background:#EF4444;z-index:1;">S</div>
+        </div>
+        <div class="waitlist-count">
+          <strong id="waitlistCount">847</strong>+ early adopters joined
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Privacy Section -->
+  <section class="section" id="privacy">
+    <div class="privacy-grid">
+      <div class="privacy-visual">
+        <div class="privacy-shield" style="text-align:center;">
+          <div style="font-size:80px;margin-bottom:12px;">🛡️</div>
+          <div style="color:var(--primary);font-size:12px;font-weight:700;letter-spacing:1px;">E2E ENCRYPTED</div>
+        </div>
+      </div>
+      <div class="privacy-right">
+        <h3>Your Data. <span style="color:var(--primary);">Your Eyes Only.</span></h3>
+        <p>
+          Zero-knowledge architecture. We physically cannot read your health data, and neither can anyone else. 
+          End-to-end encrypted by default — because your most personal data deserves the strongest protection.
+        </p>
+        <ul class="privacy-points">
+          <li><span class="icon">🔐</span> End-to-end encrypted at rest and in transit</li>
+          <li><span class="icon">🔑</span> Zero-knowledge — we can't access your health data</li>
+          <li><span class="icon">📋</span> SOC 2 compliant infrastructure</li>
+          <li><span class="icon">🚫</span> No data selling. Ever.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- Testimonials -->
+  <section class="testimonials" id="testimonials">
+    <h2>Loved by Early Adopters</h2>
+    <div class="testimonial-grid">
+      <div class="testimonial-card">
+        <div class="testimonial-stars">★★★★★</div>
+        <p class="testimonial-text">"Finally — one place to understand how my sleep, activity, and mood all connect. The correlation insights are eye-opening."</p>
+        <div class="testimonial-author">Alex M. — <span>Beta Tester</span></div>
+      </div>
+      <div class="testimonial-card">
+        <div class="testimonial-stars">★★★★★</div>
+        <p class="testimonial-text">"I used to switch between 3 apps every morning. Now I just check CoreUnity. The Body Resonance Score is exactly what I needed."</p>
+        <div class="testimonial-author">Sarah K. — <span>Early Adopter</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Blog Section -->
+  <section class="blog-section" id="blog">
+    <div class="section-header">
+      <h2>CoreUnity Blog</h2>
+      <p>Health intelligence insights, data science, and stories from the quantified self.</p>
+    </div>
+    <div class="blog-grid" id="blogGrid">
+      <!-- Posts injected by JavaScript -->
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer class="footer">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <h3>🫀 CoreUnity<span>.</span></h3>
+        <p>Unified health intelligence from all your wearables. One score to master your well-being.</p>
+      </div>
+      <div class="footer-col">
+        <h4>Product</h4>
+        <a href="#features">Features</a>
+        <a href="#pricing">Pricing</a>
+        <a href="#waitlist">Waitlist</a>
+        <a href="#blog">Blog</a>
+      </div>
+      <div class="footer-col">
+        <h4>Company</h4>
+        <a href="#">About</a>
+        <a href="#">Privacy Policy</a>
+        <a href="#">Terms of Service</a>
+        <a href="#">Contact</a>
+      </div>
+      <div class="footer-col">
+        <h4>Connect</h4>
+        <a href="#">Twitter / X</a>
+        <a href="#">Discord</a>
+        <a href="#">Substack</a>
+        <a href="#">Product Hunt</a>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>&copy; 2026 CoreUnity. All rights reserved.</span>
+      <span>Built with 🫀 for health optimizers everywhere</span>
+    </div>
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>
