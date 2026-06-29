@@ -1,22 +1,55 @@
 const cron = require('node-cron');
 const GrowthService = require('./growth');
 const CoachingEngineService = require('./coaching_engine');
-const { execSync } = require('child_process');
+const FitbitService = require('./fitbit');
+const GoogleFitService = require('./google_fit');
+const GarminService = require('./garmin');
+const OuraService = require('./oura');
+const DbService = require('./db');
 
 class Scheduler {
-    static runSql(sql) {
-        const result = execSync(`team-db "${sql.replace(/"/g, '\\\"').replace(/\$/g, '\\\$')}"`).toString();
-        return JSON.parse(result);
-    }
-
     static init() {
         console.log('[SCHEDULER] Initializing automated sequences...');
 
-        // 0. Daily Coaching Alerts: Every day at 7:00 AM
+        // 0. Daily Health Data Sync: Every day at 3:00 AM
+        cron.schedule('0 3 * * *', async () => {
+            console.log('[SCHEDULER] Triggering Daily Health Data Sync...');
+            try {
+                const yesterday = new Date();
+                yesterday.setDate(yesterday.getDate() - 1);
+                const dateStr = yesterday.toISOString().split('T')[0];
+
+                const integrations = DbService.runSql('SELECT user_id, provider FROM integrations WHERE status = "active"');
+                console.log(`[SCHEDULER] Found ${integrations.length} active integrations to sync.`);
+
+                for (const integration of integrations) {
+                    try {
+                        let service;
+                        switch (integration.provider) {
+                            case 'fitbit': service = FitbitService; break;
+                            case 'google_fit': service = GoogleFitService; break;
+                            case 'garmin': service = GarminService; break;
+                            case 'oura': service = OuraService; break;
+                        }
+
+                        if (service && service.syncData) {
+                            console.log(`[SCHEDULER] Syncing ${integration.provider} for user ${integration.user_id}...`);
+                            await service.syncData(integration.user_id, dateStr, dateStr);
+                        }
+                    } catch (err) {
+                        console.error(`[SCHEDULER ERROR] Sync failed for ${integration.provider} user ${integration.user_id}:`, err.message);
+                    }
+                }
+            } catch (error) {
+                console.error('[SCHEDULER ERROR] Health Data Sync failed:', error);
+            }
+        });
+
+        // 1. Daily Coaching Alerts: Every day at 7:00 AM
         cron.schedule('0 7 * * *', async () => {
             console.log('[SCHEDULER] Generating Personalized Coaching Alerts...');
             try {
-                const users = this.runSql('SELECT id FROM profiles');
+                const users = DbService.runSql('SELECT id FROM profiles');
                 for (const user of users) {
                     await CoachingEngineService.generateCoachingAlerts(user.id);
                 }
@@ -26,8 +59,7 @@ class Scheduler {
             }
         });
 
-        // 1. Weekly Email Digest: Every Monday at 8:00 AM
-        // Pattern: minute hour day-of-month month day-of-week
+        // 2. Weekly Email Digest: Every Monday at 8:00 AM
         cron.schedule('0 8 * * 1', async () => {
             console.log('[SCHEDULER] Triggering Weekly Health Intelligence Digests...');
             try {
@@ -38,7 +70,7 @@ class Scheduler {
             }
         });
 
-        // 2. Daily User Retention Sequences (Day 3, 7, 14): Every day at 9:00 AM
+        // 3. Daily User Retention Sequences (Day 3, 7, 14): Every day at 9:00 AM
         cron.schedule('0 9 * * *', async () => {
             console.log('[SCHEDULER] Triggering Daily User Retention Sequences...');
             try {
@@ -49,7 +81,7 @@ class Scheduler {
             }
         });
 
-        // 3. Waitlist Nurture Sequence: Every day at 10:00 AM
+        // 4. Waitlist Nurture Sequence: Every day at 10:00 AM
         cron.schedule('0 10 * * *', async () => {
             console.log('[SCHEDULER] Triggering Waitlist Nurture Sequence...');
             try {
