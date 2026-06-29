@@ -97,7 +97,6 @@ app.post('/api/webhooks/stripe', express.raw({ type: 'application/json' }), asyn
         if (process.env.STRIPE_WEBHOOK_SECRET) {
             event = stripe.webhooks.constructEvent(req.body, sig, process.env.STRIPE_WEBHOOK_SECRET);
         } else {
-            // Fallback for development/testing
             console.warn('STRIPE_WEBHOOK_SECRET not set, proceeding without verification');
             event = JSON.parse(req.body.toString());
         }
@@ -259,6 +258,45 @@ app.post('/api/profiles', async (req, res) => {
     }
 });
 
+/**
+ * Universal Data Sync Trigger
+ */
+app.post('/api/sync/:provider', async (req, res) => {
+    const { provider } = req.params;
+    const { userId, days } = req.body;
+    if (!userId) return res.status(400).json({ error: 'userId is required' });
+
+    try {
+        let service;
+        switch (provider) {
+            case 'fitbit': service = FitbitService; break;
+            case 'google-fit': service = GoogleFitService; break;
+            case 'oura': service = OuraService; break;
+            case 'garmin': service = GarminService; break;
+            default: return res.status(400).json({ error: 'Unknown provider' });
+        }
+
+        const numDays = days ? parseInt(days) : 1;
+        const results = [];
+        
+        for (let i = 0; i < numDays; i++) {
+            const date = new Date();
+            date.setDate(date.getDate() - i);
+            const dateStr = date.toISOString().split('T')[0];
+            const syncRes = await service.syncData(userId, dateStr, dateStr);
+            results.push({ date: dateStr, ...syncRes });
+            
+            // Also trigger summary sync for that date
+            await BodyResonanceService.syncDailySummary(userId, dateStr);
+        }
+
+        res.json({ success: true, results });
+    } catch (error) {
+        console.error(`${provider} sync error:`, error);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
 app.get('/api/growth/referral-code', async (req, res) => {
     const { userId } = req.query;
     if (!userId) return res.status(400).json({ error: 'userId is required' });
@@ -267,30 +305,6 @@ app.get('/api/growth/referral-code', async (req, res) => {
         res.json({ referralCode: code });
     } catch (error) {
         console.error('Error getting referral code:', error);
-        res.status(500).json({ error: 'Internal server error' });
-    }
-});
-
-app.post('/api/growth/referral-code', async (req, res) => {
-    const { userId, customCode } = req.body;
-    if (!userId || !customCode) return res.status(400).json({ error: 'userId and customCode are required' });
-    try {
-        const code = await GrowthService.updateReferralCode(userId, customCode);
-        res.json({ success: true, referralCode: code });
-    } catch (error) {
-        console.error('Error updating referral code:', error.message);
-        res.status(400).json({ error: error.message });
-    }
-});
-
-app.post('/api/analytics/events', async (req, res) => {
-    const { events } = req.body;
-    if (!Array.isArray(events)) return res.status(400).json({ error: 'events array is required' });
-    try {
-        await GrowthService.trackBatchEvents(events);
-        res.json({ success: true, count: events.length });
-    } catch (error) {
-        console.error('Error tracking batch events:', error);
         res.status(500).json({ error: 'Internal server error' });
     }
 });
@@ -305,21 +319,6 @@ app.post('/api/waitlist', rateLimit('waitlist', 5, 1), async (req, res) => {
         else res.status(400).json(result);
     } catch (error) {
         console.error('Error adding to waitlist:', error);
-        res.status(500).json({ error: 'Internal server error' });
-    }
-});
-
-app.post('/api/growth/subscribe', async (req, res) => {
-    const { userId, plan, isTrial } = req.body;
-    if (!userId) return res.status(400).json({ error: 'userId is required' });
-    try {
-        const eventName = isTrial ? 'trial_started' : 'converted';
-        await GrowthService.trackEvent(userId, eventName, { plan });
-        const sql = `UPDATE profiles SET is_premium = TRUE WHERE id = '${userId}'`;
-        DbService.runSql(sql);
-        res.json({ success: true, eventName });
-    } catch (error) {
-        console.error('Error subscribing:', error);
         res.status(500).json({ error: 'Internal server error' });
     }
 });
@@ -343,20 +342,6 @@ app.get('/api/auth/oura', (req, res) => {
     const state = JSON.stringify({ userId });
     const authUrl = OuraService.getAuthUrl(state);
     res.json({ authUrl });
-});
-
-app.get('/api/auth/callback/oura', async (req, res) => {
-    const { code, state } = req.query;
-    if (!code || !state) return res.status(400).json({ error: 'code and state are required' });
-    try {
-        const { userId } = JSON.parse(state);
-        const tokenData = await OuraService.exchangeCodeForTokens(code);
-        await OuraService.saveIntegration(userId, tokenData);
-        res.send('<h1>Oura Connected Successfully!</h1><p>You can now close this window and return to CoreUnity.</p>');
-    } catch (error) {
-        console.error('Oura callback error:', error);
-        res.status(500).send('<h1>Connection Failed</h1><p>Failed to connect your Oura account.</p>');
-    }
 });
 
 app.get('/api/coaching/alerts/:userId', async (req, res) => {
