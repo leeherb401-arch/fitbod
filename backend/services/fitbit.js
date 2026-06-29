@@ -12,7 +12,7 @@ const CONFIG = {
     clientId: process.env.FITBIT_CLIENT_ID || 'MOCK_CLIENT_ID',
     clientSecret: process.env.FITBIT_CLIENT_SECRET || 'MOCK_CLIENT_SECRET',
     redirectUri: process.env.FITBIT_REDIRECT_URI || 'http://localhost:3000/api/auth/callback/fitbit',
-    scopes: ['activity', 'heartrate', 'sleep', 'profile', 'weight']
+    scopes: ['activity', 'heartrate', 'sleep', 'profile', 'weight', 'nutrition']
 };
 
 /**
@@ -80,11 +80,9 @@ function saveIntegration(userId, tokenData) {
     const encryptedRefreshToken = encrypt(refresh_token);
 
     try {
-        // Delete existing integration for this user/provider first to handle UNIQUE constraint
         const deleteSql = `DELETE FROM integrations WHERE user_id = '${userId}' AND provider = 'fitbit'`;
         DbService.runSql(deleteSql);
 
-        // Insert new record
         const insertSql = `
             INSERT INTO integrations (id, user_id, provider, provider_user_id, access_token, refresh_token, expires_at, scopes, status)
             VALUES ('${id}', '${userId}', 'fitbit', '${providerUserId}', '${encryptedAccessToken}', '${encryptedRefreshToken}', '${expiresAt}', '${JSON.stringify(scopes)}', 'active')
@@ -166,13 +164,42 @@ async function fetchRestingHeartRate(accessToken, date) {
 }
 
 /**
+ * Fetch HRV
+ */
+async function fetchHRV(accessToken, date) {
+    try {
+        // HRV is available to some Fitbit users, but might return 404 or empty if not supported
+        const response = await axios.get(`${FITBIT_BASE_URL}/user/-/hrv/date/${date}.json`, {
+            headers: { 'Authorization': `Bearer ${accessToken}` }
+        });
+        return response.data.hrv?.[0]?.value?.dailyRmssd || null;
+    } catch (error) {
+        // Silence HRV errors as it's often not available for all users/devices
+        return null;
+    }
+}
+
+/**
+ * Fetch Weight
+ */
+async function fetchWeight(accessToken, date) {
+    try {
+        const response = await axios.get(`${FITBIT_BASE_URL}/user/-/body/log/weight/date/${date}.json`, {
+            headers: { 'Authorization': `Bearer ${accessToken}` }
+        });
+        return response.data.weight?.[0]?.weight || null;
+    } catch (error) {
+        return null;
+    }
+}
+
+/**
  * Sync Fitbit Data
  */
 async function syncData(userId, startDate, endDate) {
     try {
         const accessToken = await getValidAccessToken(userId);
         
-        // Fitbit API works better day by day for some endpoints
         const start = new Date(startDate);
         const end = new Date(endDate);
 
@@ -207,6 +234,22 @@ async function syncData(userId, startDate, endDate) {
                 const hrSql = `INSERT INTO health_metrics (id, user_id, type, value, unit, source, timestamp)
                              VALUES ('${crypto.randomUUID()}', '${userId}', 'resting_heart_rate', ${restingHR}, 'bpm', 'fitbit', '${dateStr}T00:00:00Z')`;
                 DbService.runSql(hrSql);
+            }
+
+            // Sync HRV
+            const hrv = await fetchHRV(accessToken, dateStr);
+            if (hrv) {
+                const hrvSql = `INSERT INTO health_metrics (id, user_id, type, value, unit, source, timestamp)
+                               VALUES ('${crypto.randomUUID()}', '${userId}', 'hrv', ${hrv}, 'ms', 'fitbit', '${dateStr}T00:00:00Z')`;
+                DbService.runSql(hrvSql);
+            }
+
+            // Sync Weight
+            const weight = await fetchWeight(accessToken, dateStr);
+            if (weight) {
+                const weightSql = `INSERT INTO health_metrics (id, user_id, type, value, unit, source, timestamp)
+                                  VALUES ('${crypto.randomUUID()}', '${userId}', 'weight', ${weight}, 'kg', 'fitbit', '${dateStr}T00:00:00Z')`;
+                DbService.runSql(weightSql);
             }
         }
 

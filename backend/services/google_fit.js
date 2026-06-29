@@ -88,11 +88,9 @@ function saveIntegration(userId, tokenData) {
     const encryptedRefreshToken = encrypt(refresh_token);
 
     try {
-        // Delete existing integration for this user/provider first
         const deleteSql = `DELETE FROM integrations WHERE user_id = '${userId}' AND provider = 'google_fit'`;
         DbService.runSql(deleteSql);
 
-        // Insert new record
         const insertSql = `
             INSERT INTO integrations (id, user_id, provider, access_token, refresh_token, expires_at, scopes, status)
             VALUES ('${id}', '${userId}', 'google_fit', '${encryptedAccessToken}', '${encryptedRefreshToken}', '${expiresAt}', '${JSON.stringify(scope.split(' '))}', 'active')
@@ -120,7 +118,6 @@ async function getValidAccessToken(userId) {
     if (expiresAt < new Date()) {
         const refreshToken = decrypt(integration.refresh_token);
         const tokenData = await refreshTokens(refreshToken);
-        // Google might not return a new refresh token, so reuse the old one if missing
         if (!tokenData.refresh_token) tokenData.refresh_token = refreshToken;
         await saveIntegration(userId, tokenData);
         return tokenData.access_token;
@@ -150,13 +147,33 @@ async function fetchAggregateData(accessToken, dataType, startTimeMillis, endTim
 }
 
 /**
+ * Fetch Sleep Data from Google Fit (Sessions)
+ */
+async function fetchSleepSessions(accessToken, startTimeMillis, endTimeMillis) {
+    try {
+        const response = await axios.get(`${GOOGLE_FIT_BASE_URL}/sessions`, {
+            params: {
+                startTime: new Date(startTimeMillis).toISOString(),
+                endTime: new Date(endTimeMillis).toISOString(),
+                activityType: 72 // Sleep activity type
+            },
+            headers: { 'Authorization': `Bearer ${accessToken}` }
+        });
+        return response.data.session || [];
+    } catch (error) {
+        console.error('Error fetching Google Fit sleep sessions:', error.message);
+        return [];
+    }
+}
+
+/**
  * Sync Google Fit Data
  */
 async function syncData(userId, startDate, endDate) {
     try {
         const accessToken = await getValidAccessToken(userId);
         const startTimeMillis = new Date(startDate).getTime();
-        const endTimeMillis = new Date(endDate).getTime();
+        const endTimeMillis = new Date(endDate).getTime() + (24 * 60 * 60 * 1000) - 1; // End of day
 
         // Sync Steps
         const stepsBuckets = await fetchAggregateData(accessToken, 'com.google.step_count.delta', startTimeMillis, endTimeMillis);
@@ -184,6 +201,16 @@ async function syncData(userId, startDate, endDate) {
                     DbService.runSql(sql);
                 }
             }
+        }
+
+        // Sync Sleep
+        const sleepSessions = await fetchSleepSessions(accessToken, startTimeMillis, endTimeMillis);
+        for (const session of sleepSessions) {
+            const durationMinutes = (parseInt(session.endTimeMillis) - parseInt(session.startTimeMillis)) / 60000;
+            const timestamp = new Date(parseInt(session.startTimeMillis)).toISOString();
+            const sql = `INSERT INTO health_metrics (id, user_id, type, value, unit, source, timestamp)
+                         VALUES ('${crypto.randomUUID()}', '${userId}', 'sleep_duration', ${durationMinutes}, 'minutes', 'google_fit', '${timestamp}')`;
+            DbService.runSql(sql);
         }
 
         return { success: true };

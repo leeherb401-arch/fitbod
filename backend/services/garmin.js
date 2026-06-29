@@ -16,8 +16,10 @@ const CONFIG = {
 };
 
 /**
- * Generate the Garmin Authorization URL
+ * Note: Garmin Health API usually requires an approved developer account and often uses
+ * webhooks for data delivery rather than pure polling.
  */
+
 function getAuthUrl(state) {
     const params = new URLSearchParams({
         response_type: 'code',
@@ -29,9 +31,6 @@ function getAuthUrl(state) {
     return `${GARMIN_AUTH_URL}?${params.toString()}`;
 }
 
-/**
- * Exchange Authorization Code for Tokens
- */
 async function exchangeCodeForTokens(code) {
     const authHeader = Buffer.from(`${CONFIG.clientId}:${CONFIG.clientSecret}`).toString('base64');
     const params = new URLSearchParams({
@@ -53,9 +52,6 @@ async function exchangeCodeForTokens(code) {
     }
 }
 
-/**
- * Refresh Access Token
- */
 async function refreshTokens(refreshToken) {
     const authHeader = Buffer.from(`${CONFIG.clientId}:${CONFIG.clientSecret}`).toString('base64');
     const params = new URLSearchParams({
@@ -71,24 +67,18 @@ async function refreshTokens(refreshToken) {
     return response.data;
 }
 
-/**
- * Save Integration to team-db (Unified Schema)
- */
 function saveIntegration(userId, tokenData) {
     const { access_token, refresh_token, expires_in, userId: providerUserId, scope } = tokenData;
     const expiresAt = new Date(Date.now() + (expires_in || 3600) * 1000).toISOString();
     const id = crypto.randomUUID();
 
-    // Encrypt tokens before saving
     const encryptedAccessToken = encrypt(access_token);
     const encryptedRefreshToken = refresh_token ? encrypt(refresh_token) : null;
 
     try {
-        // Delete existing integration for this user/provider first
         const deleteSql = `DELETE FROM integrations WHERE user_id = '${userId}' AND provider = 'garmin'`;
         DbService.runSql(deleteSql);
 
-        // Insert new record
         const insertSql = `
             INSERT INTO integrations (id, user_id, provider, provider_user_id, access_token, refresh_token, expires_at, scopes, status)
             VALUES ('${id}', '${userId}', 'garmin', '${providerUserId || 'GARMIN_USER'}', '${encryptedAccessToken}', ${encryptedRefreshToken ? `'${encryptedRefreshToken}'` : 'NULL'}, '${expiresAt}', '${JSON.stringify(scope ? scope.split(' ') : CONFIG.scopes)}', 'active')
@@ -101,9 +91,6 @@ function saveIntegration(userId, tokenData) {
     }
 }
 
-/**
- * Get Valid Access Token for User
- */
 async function getValidAccessToken(userId) {
     const sql = `SELECT * FROM integrations WHERE user_id = '${userId}' AND provider = 'garmin'`;
     const rows = DbService.runSql(sql);
@@ -124,19 +111,20 @@ async function getValidAccessToken(userId) {
 }
 
 /**
- * Sync Garmin Data
- * Note: Garmin API is typically asynchronous (ping/pull or webhook).
- * This function initiates a backfill request for the specified range.
+ * Initiates a backfill request to Garmin.
  */
 async function syncData(userId, startDate, endDate) {
     try {
         const accessToken = await getValidAccessToken(userId);
+        const start = Math.floor(new Date(startDate).getTime() / 1000);
+        const end = Math.floor(new Date(endDate).getTime() / 1000);
         
-        // Mocking the initiation of a pull request
         console.log(`Initiating Garmin backfill for user ${userId} from ${startDate} to ${endDate}`);
         
-        // In a real implementation, you'd call:
-        // await axios.get(`${GARMIN_BASE_URL}/backfill/sleep?summaryStartTimeInSeconds=${start}&summaryEndTimeInSeconds=${end}`)
+        // Garmin backfill endpoint (requires approved developer access)
+        // await axios.get(`${GARMIN_BASE_URL}/backfill/sleep?summaryStartTimeInSeconds=${start}&summaryEndTimeInSeconds=${end}`, {
+        //     headers: { 'Authorization': `Bearer ${accessToken}` }
+        // });
         
         return { success: true, message: 'Backfill initiated' };
     } catch (error) {

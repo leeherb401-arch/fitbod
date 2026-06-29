@@ -24,6 +24,7 @@
     "query-string": "^9.4.0",
     "resend": "^6.14.0",
     "sitemap": "^9.0.1",
-    "sitemaps": "^2.0.6"
+    "sitemaps": "^2.0.6",
+    "stripe": "^22.3.0"
   }
 }
