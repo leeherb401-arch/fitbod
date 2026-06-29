@@ -78,16 +78,13 @@ function saveIntegration(userId, tokenData) {
     const expiresAt = new Date(Date.now() + expires_in * 1000).toISOString();
     const id = crypto.randomUUID();
 
-    // Encrypt tokens before saving
     const encryptedAccessToken = encrypt(access_token);
     const encryptedRefreshToken = encrypt(refresh_token);
 
     try {
-        // Delete existing integration for this user/provider first
         const deleteSql = `DELETE FROM integrations WHERE user_id = '${userId}' AND provider = 'oura'`;
         DbService.runSql(deleteSql);
 
-        // Insert new record
         const insertSql = `
             INSERT INTO integrations (id, user_id, provider, access_token, refresh_token, expires_at, scopes, status)
             VALUES ('${id}', '${userId}', 'oura', '${encryptedAccessToken}', '${encryptedRefreshToken}', '${expiresAt}', '${JSON.stringify(CONFIG.scopes)}', 'active')
@@ -134,22 +131,6 @@ async function fetchSleepData(accessToken, startDate, endDate) {
         return response.data.data;
     } catch (error) {
         console.error('Error fetching Oura sleep data:', error.message);
-        return [];
-    }
-}
-
-/**
- * Fetch Heart Rate Data from Oura
- */
-async function fetchHeartRateData(accessToken, startDatetime, endDatetime) {
-    try {
-        const response = await axios.get(`${OURA_BASE_URL}/v2/usercollection/heartrate`, {
-            params: { start_datetime: startDatetime, end_datetime: endDatetime },
-            headers: { 'Authorization': `Bearer ${accessToken}` }
-        });
-        return response.data.data;
-    } catch (error) {
-        console.error('Error fetching Oura heart rate data:', error.message);
         return [];
     }
 }
@@ -203,28 +184,30 @@ async function fetchWorkoutData(accessToken, startDate, endDate) {
 }
 
 /**
- * Sync Oura Data for a user for a specific date range.
+ * Sync Oura Data
  */
 async function syncData(userId, startDate, endDate) {
     try {
         const accessToken = await getValidAccessToken(userId);
 
-        // Fetch Oura Scores
+        // 1. Fetch Oura Scores & Metrics
         const sleepData = await fetchSleepData(accessToken, startDate, endDate);
         const activityData = await fetchActivityData(accessToken, startDate, endDate);
         const readinessData = await fetchReadinessData(accessToken, startDate, endDate);
+        const workoutData = await fetchWorkoutData(accessToken, startDate, endDate);
 
-        // Store Scores in health_metrics
+        // 2. Store Health Metrics
         for (const item of sleepData) {
             if (item.score) {
                 const sql = `INSERT INTO health_metrics (id, user_id, type, value, unit, source, timestamp)
                              VALUES ('${crypto.randomUUID()}', '${userId}', 'oura_sleep_score', ${item.score}, 'score', 'oura', '${item.day}T00:00:00Z')`;
                 DbService.runSql(sql);
             }
-            // Also store duration for fallback
-            const durationSql = `INSERT INTO health_metrics (id, user_id, type, value, unit, source, timestamp)
-                                 VALUES ('${crypto.randomUUID()}', '${userId}', 'sleep_duration', ${item.total_sleep_duration / 60}, 'minutes', 'oura', '${item.day}T00:00:00Z')`;
-            DbService.runSql(durationSql);
+            if (item.total_sleep_duration) {
+                const durationSql = `INSERT INTO health_metrics (id, user_id, type, value, unit, source, timestamp)
+                                     VALUES ('${crypto.randomUUID()}', '${userId}', 'sleep_duration', ${item.total_sleep_duration / 60}, 'minutes', 'oura', '${item.day}T00:00:00Z')`;
+                DbService.runSql(durationSql);
+            }
         }
 
         for (const item of activityData) {
@@ -238,6 +221,11 @@ async function syncData(userId, startDate, endDate) {
                                  VALUES ('${crypto.randomUUID()}', '${userId}', 'steps', ${item.steps}, 'steps', 'oura', '${item.day}T00:00:00Z')`;
                 DbService.runSql(stepsSql);
             }
+            if (item.active_calories) {
+                const calSql = `INSERT INTO health_metrics (id, user_id, type, value, unit, source, timestamp)
+                               VALUES ('${crypto.randomUUID()}', '${userId}', 'calories_burned', ${item.active_calories}, 'kcal', 'oura', '${item.day}T00:00:00Z')`;
+                DbService.runSql(calSql);
+            }
         }
 
         for (const item of readinessData) {
@@ -246,6 +234,14 @@ async function syncData(userId, startDate, endDate) {
                              VALUES ('${crypto.randomUUID()}', '${userId}', 'oura_readiness_score', ${item.score}, 'score', 'oura', '${item.day}T00:00:00Z')`;
                 DbService.runSql(sql);
             }
+        }
+
+        // 3. Store Activities (Workouts)
+        for (const item of workoutData) {
+            const sql = `INSERT INTO activities (id, user_id, activity_type, start_time, end_time, duration_seconds, distance_meters, calories, source, raw_data)
+                         VALUES ('${crypto.randomUUID()}', '${userId}', '${item.activity}', '${item.start_datetime}', '${item.end_datetime}', 
+                         ${item.calories}, ${item.distance || 0}, ${item.calories}, 'oura', '${JSON.stringify(item)}')`;
+            DbService.runSql(sql);
         }
 
         return { success: true };
@@ -260,11 +256,6 @@ module.exports = {
     exchangeCodeForTokens,
     refreshTokens,
     saveIntegration,
-    fetchSleepData,
-    fetchHeartRateData,
-    fetchActivityData,
-    fetchReadinessData,
-    fetchWorkoutData,
     getValidAccessToken,
     syncData
 };

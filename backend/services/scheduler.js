@@ -6,6 +6,8 @@ const GoogleFitService = require('./google_fit');
 const GarminService = require('./garmin');
 const OuraService = require('./oura');
 const DbService = require('./db');
+const BodyResonanceService = require('./body_resonance');
+const PredictiveEngineService = require('./predictive_engine');
 
 class Scheduler {
     static init() {
@@ -45,7 +47,29 @@ class Scheduler {
             }
         });
 
-        // 1. Daily Coaching Alerts: Every day at 7:00 AM
+        // 1. Daily Summary and Prediction Processing: Every day at 5:00 AM
+        // Runs after data sync, but before coaching alerts.
+        cron.schedule('0 5 * * *', async () => {
+            console.log('[SCHEDULER] Processing Daily Summaries and Predictions...');
+            try {
+                const yesterday = new Date();
+                yesterday.setDate(yesterday.getDate() - 1);
+                const dateStr = yesterday.toISOString().split('T')[0];
+                
+                const users = DbService.runSql('SELECT id FROM profiles');
+                for (const user of users) {
+                    // Sync summary for yesterday
+                    await BodyResonanceService.syncDailySummary(user.id, dateStr);
+                    // Generate prediction for today (which uses yesterday's data)
+                    await PredictiveEngineService.predictBRS(user.id);
+                }
+                console.log(`[SCHEDULER] Summaries and Predictions processed for ${users.length} users.`);
+            } catch (error) {
+                console.error('[SCHEDULER ERROR] Summary/Prediction processing failed:', error);
+            }
+        });
+
+        // 2. Daily Coaching Alerts: Every day at 7:00 AM
         cron.schedule('0 7 * * *', async () => {
             console.log('[SCHEDULER] Generating Personalized Coaching Alerts...');
             try {
@@ -59,7 +83,7 @@ class Scheduler {
             }
         });
 
-        // 2. Weekly Email Digest: Every Monday at 8:00 AM
+        // 3. Weekly Email Digest: Every Monday at 8:00 AM
         cron.schedule('0 8 * * 1', async () => {
             console.log('[SCHEDULER] Triggering Weekly Health Intelligence Digests...');
             try {
@@ -70,7 +94,7 @@ class Scheduler {
             }
         });
 
-        // 3. Daily User Retention Sequences (Day 3, 7, 14): Every day at 9:00 AM
+        // 4. Daily User Retention Sequences (Day 3, 7, 14): Every day at 9:00 AM
         cron.schedule('0 9 * * *', async () => {
             console.log('[SCHEDULER] Triggering Daily User Retention Sequences...');
             try {
@@ -81,7 +105,7 @@ class Scheduler {
             }
         });
 
-        // 4. Waitlist Nurture Sequence: Every day at 10:00 AM
+        // 5. Waitlist Nurture Sequence: Every day at 10:00 AM
         cron.schedule('0 10 * * *', async () => {
             console.log('[SCHEDULER] Triggering Waitlist Nurture Sequence...');
             try {

@@ -22,9 +22,6 @@ const CONFIG = {
     ]
 };
 
-/**
- * Generate the Google Fit Authorization URL
- */
 function getAuthUrl(state) {
     const params = new URLSearchParams({
         client_id: CONFIG.clientId,
@@ -38,9 +35,6 @@ function getAuthUrl(state) {
     return `${GOOGLE_AUTH_URL}?${params.toString()}`;
 }
 
-/**
- * Exchange Authorization Code for Tokens
- */
 async function exchangeCodeForTokens(code) {
     const params = new URLSearchParams({
         code,
@@ -57,9 +51,6 @@ async function exchangeCodeForTokens(code) {
     return response.data;
 }
 
-/**
- * Refresh Access Token
- */
 async function refreshTokens(refreshToken) {
     const params = new URLSearchParams({
         client_id: CONFIG.clientId,
@@ -75,17 +66,13 @@ async function refreshTokens(refreshToken) {
     return response.data;
 }
 
-/**
- * Save Integration to team-db (Unified Schema)
- */
 function saveIntegration(userId, tokenData) {
     const { access_token, refresh_token, expires_in, scope } = tokenData;
     const expiresAt = new Date(Date.now() + expires_in * 1000).toISOString();
     const id = crypto.randomUUID();
 
-    // Encrypt tokens before saving
     const encryptedAccessToken = encrypt(access_token);
-    const encryptedRefreshToken = encrypt(refresh_token);
+    const encryptedRefreshToken = refresh_token ? encrypt(refresh_token) : null;
 
     try {
         const deleteSql = `DELETE FROM integrations WHERE user_id = '${userId}' AND provider = 'google_fit'`;
@@ -93,7 +80,7 @@ function saveIntegration(userId, tokenData) {
 
         const insertSql = `
             INSERT INTO integrations (id, user_id, provider, access_token, refresh_token, expires_at, scopes, status)
-            VALUES ('${id}', '${userId}', 'google_fit', '${encryptedAccessToken}', '${encryptedRefreshToken}', '${expiresAt}', '${JSON.stringify(scope.split(' '))}', 'active')
+            VALUES ('${id}', '${userId}', 'google_fit', '${encryptedAccessToken}', ${encryptedRefreshToken ? `'${encryptedRefreshToken}'` : 'NULL'}, '${expiresAt}', '${JSON.stringify(scope ? scope.split(' ') : CONFIG.scopes)}', 'active')
         `;
         DbService.runSql(insertSql);
         return true;
@@ -103,9 +90,6 @@ function saveIntegration(userId, tokenData) {
     }
 }
 
-/**
- * Get Valid Access Token for User
- */
 async function getValidAccessToken(userId) {
     const sql = `SELECT * FROM integrations WHERE user_id = '${userId}' AND provider = 'google_fit'`;
     const rows = DbService.runSql(sql);
@@ -126,9 +110,6 @@ async function getValidAccessToken(userId) {
     return decrypt(integration.access_token);
 }
 
-/**
- * Fetch Aggregate Data from Google Fit
- */
 async function fetchAggregateData(accessToken, dataType, startTimeMillis, endTimeMillis) {
     try {
         const response = await axios.post(`${GOOGLE_FIT_BASE_URL}/dataset:aggregate`, {
@@ -146,36 +127,30 @@ async function fetchAggregateData(accessToken, dataType, startTimeMillis, endTim
     }
 }
 
-/**
- * Fetch Sleep Data from Google Fit (Sessions)
- */
-async function fetchSleepSessions(accessToken, startTimeMillis, endTimeMillis) {
+async function fetchSessions(accessToken, startTimeMillis, endTimeMillis) {
     try {
         const response = await axios.get(`${GOOGLE_FIT_BASE_URL}/sessions`, {
             params: {
                 startTime: new Date(startTimeMillis).toISOString(),
-                endTime: new Date(endTimeMillis).toISOString(),
-                activityType: 72 // Sleep activity type
+                endTime: new Date(endTimeMillis).toISOString()
             },
             headers: { 'Authorization': `Bearer ${accessToken}` }
         });
         return response.data.session || [];
     } catch (error) {
-        console.error('Error fetching Google Fit sleep sessions:', error.message);
+        console.error('Error fetching Google Fit sessions:', error.message);
         return [];
     }
 }
 
-/**
- * Sync Google Fit Data
- */
 async function syncData(userId, startDate, endDate) {
     try {
         const accessToken = await getValidAccessToken(userId);
         const startTimeMillis = new Date(startDate).getTime();
-        const endTimeMillis = new Date(endDate).getTime() + (24 * 60 * 60 * 1000) - 1; // End of day
+        const endTimeMillis = new Date(endDate).getTime() + (24 * 60 * 60 * 1000) - 1;
 
-        // Sync Steps
+        // 1. Sync Health Metrics (Aggregates)
+        // Steps
         const stepsBuckets = await fetchAggregateData(accessToken, 'com.google.step_count.delta', startTimeMillis, endTimeMillis);
         for (const bucket of stepsBuckets) {
             for (const dataset of bucket.dataset) {
@@ -189,28 +164,38 @@ async function syncData(userId, startDate, endDate) {
             }
         }
 
-        // Sync Heart Rate
-        const hrBuckets = await fetchAggregateData(accessToken, 'com.google.heart_rate.bpm', startTimeMillis, endTimeMillis);
-        for (const bucket of hrBuckets) {
+        // Calories
+        const calBuckets = await fetchAggregateData(accessToken, 'com.google.calories.expended', startTimeMillis, endTimeMillis);
+        for (const bucket of calBuckets) {
             for (const dataset of bucket.dataset) {
                 for (const point of dataset.point) {
-                    const bpm = point.value[0].fpVal;
+                    const cal = point.value[0].fpVal;
                     const timestamp = new Date(parseInt(point.startTimeNanos) / 1000000).toISOString();
                     const sql = `INSERT INTO health_metrics (id, user_id, type, value, unit, source, timestamp)
-                                 VALUES ('${crypto.randomUUID()}', '${userId}', 'heart_rate', ${bpm}, 'bpm', 'google_fit', '${timestamp}')`;
+                                 VALUES ('${crypto.randomUUID()}', '${userId}', 'calories_burned', ${cal}, 'kcal', 'google_fit', '${timestamp}')`;
                     DbService.runSql(sql);
                 }
             }
         }
 
-        // Sync Sleep
-        const sleepSessions = await fetchSleepSessions(accessToken, startTimeMillis, endTimeMillis);
-        for (const session of sleepSessions) {
-            const durationMinutes = (parseInt(session.endTimeMillis) - parseInt(session.startTimeMillis)) / 60000;
-            const timestamp = new Date(parseInt(session.startTimeMillis)).toISOString();
-            const sql = `INSERT INTO health_metrics (id, user_id, type, value, unit, source, timestamp)
-                         VALUES ('${crypto.randomUUID()}', '${userId}', 'sleep_duration', ${durationMinutes}, 'minutes', 'google_fit', '${timestamp}')`;
-            DbService.runSql(sql);
+        // 2. Sync Activities & Sleep (Sessions)
+        const sessions = await fetchSessions(accessToken, startTimeMillis, endTimeMillis);
+        for (const session of sessions) {
+            if (session.activityType === 72) {
+                // Sleep
+                const durationMinutes = (parseInt(session.endTimeMillis) - parseInt(session.startTimeMillis)) / 60000;
+                const timestamp = new Date(parseInt(session.startTimeMillis)).toISOString();
+                const sql = `INSERT INTO health_metrics (id, user_id, type, value, unit, source, timestamp)
+                             VALUES ('${crypto.randomUUID()}', '${userId}', 'sleep_duration', ${durationMinutes}, 'minutes', 'google_fit', '${timestamp}')`;
+                DbService.runSql(sql);
+            } else {
+                // Activity (Workout)
+                const sql = `INSERT INTO activities (id, user_id, activity_type, start_time, end_time, duration_seconds, distance_meters, calories, source, raw_data)
+                             VALUES ('${crypto.randomUUID()}', '${userId}', '${session.name || 'Activity'}', '${new Date(parseInt(session.startTimeMillis)).toISOString()}', 
+                             '${new Date(parseInt(session.endTimeMillis)).toISOString()}', ${Math.round((session.endTimeMillis - session.startTimeMillis) / 1000)}, 
+                             0, 0, 'google_fit', '${JSON.stringify(session)}')`;
+                DbService.runSql(sql);
+            }
         }
 
         return { success: true };

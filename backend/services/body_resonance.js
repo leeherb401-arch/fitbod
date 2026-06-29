@@ -6,116 +6,88 @@ class BodyResonanceService {
         return DbService.runSql(sql);
     }
 
-    static async calculateSleepScore(userId, goalMinutes = 480, endDate = null) { // Default 8h
-        const dateCondition = endDate ? `date(timestamp) = '${endDate}'` : `timestamp > datetime('now', '-7 days')`;
-        
-        // Check for Oura Score first
-        const ouraSql = `SELECT value FROM health_metrics WHERE user_id = '${userId}' AND type = 'oura_sleep_score' AND ${dateCondition} ORDER BY timestamp DESC LIMIT 1`;
-        const ouraRows = this.runSql(ouraSql);
-        if (ouraRows.length > 0) {
-            return Math.round(ouraRows[0].value);
-        }
-
-        const sql = `SELECT value FROM health_metrics WHERE user_id = '${userId}' AND type = 'sleep_duration' AND ${dateCondition}`;
+    /**
+     * Calculate Sleep Score (0-100)
+     * Target: 8 hours (480 minutes)
+     */
+    static async calculateSleepScore(userId, targetMinutes = 480, date = null) {
+        const dateFilter = date ? `AND timestamp LIKE '${date}%'` : "AND timestamp > datetime('now', '-24 hours')";
+        const sql = `SELECT value FROM health_metrics WHERE user_id = '${userId}' AND type = 'sleep_duration' ${dateFilter} ORDER BY timestamp DESC LIMIT 1`;
         const rows = this.runSql(sql);
-        if (rows.length === 0) return 0;
-
-        const avgSleep = rows.reduce((acc, row) => acc + row.value, 0) / rows.length;
-        let score = Math.min(100, (avgSleep / goalMinutes) * 100);
-
-        // Penalty: -10 for every 30m under 6h (360m)
-        if (avgSleep < 360) {
-            const underMinutes = 360 - avgSleep;
-            const penalty = Math.floor(underMinutes / 30) * 10;
-            score = Math.max(0, score - penalty);
-        }
-
-        return Math.round(score);
-    }
-
-    static async calculateActivityScore(userId, goalSteps = 10000, endDate = null) {
-        const dateCondition = endDate ? `date(timestamp) = '${endDate}'` : `timestamp > datetime('now', '-7 days')`;
         
-        // Check for Oura Score first
-        const ouraSql = `SELECT value FROM health_metrics WHERE user_id = '${userId}' AND type = 'oura_activity_score' AND ${dateCondition} ORDER BY timestamp DESC LIMIT 1`;
-        const ouraRows = this.runSql(ouraSql);
-        if (ouraRows.length > 0) {
-            return Math.round(ouraRows[0].value);
-        }
-
-        const sql = `SELECT value FROM health_metrics WHERE user_id = '${userId}' AND type = 'steps' AND ${dateCondition}`;
-        const rows = this.runSql(sql);
-        if (rows.length === 0) return 0;
-
-        const stepValues = rows.map(r => r.value);
-        const avgSteps = stepValues.reduce((acc, v) => acc + v, 0) / stepValues.length;
-        let score = (avgSteps / goalSteps) * 100;
-
-        // Consistency Bonus: +10 if variance between days is < 20%
-        if (stepValues.length > 1) {
-            const max = Math.max(...stepValues);
-            const min = Math.min(...stepValues);
-            if ((max - min) / avgSteps < 0.2) {
-                score += 10;
-            }
-        }
-
-        return Math.round(Math.min(100, score));
-    }
-
-    static async calculateVitalityScore(userId, endDate = null) {
-        const dateCondition = endDate ? `date(timestamp) = '${endDate}'` : `timestamp > datetime('now', '-3 days')`;
+        if (rows.length === 0) return 50; // Neutral fallback
         
-        // Check for Oura Readiness Score first (Vitality)
-        const ouraSql = `SELECT value FROM health_metrics WHERE user_id = '${userId}' AND type = 'oura_readiness_score' AND ${dateCondition} ORDER BY timestamp DESC LIMIT 1`;
-        const ouraRows = this.runSql(ouraSql);
-        if (ouraRows.length > 0) {
-            return Math.round(ouraRows[0].value);
+        const actual = rows[0].value;
+        let score = (actual / targetMinutes) * 100;
+        
+        // Penalize oversleeping too
+        if (actual > targetMinutes + 120) {
+            score = 100 - ((actual - (targetMinutes + 120)) / 2);
         }
-
-        // Baseline: Average RHR of the previous 30 days.
-        const baselineEnd = endDate ? endDate : "now";
-        const baselineSql = `SELECT value FROM health_metrics WHERE user_id = '${userId}' AND type = 'heart_rate' AND timestamp BETWEEN datetime('${baselineEnd}', '-30 days') AND datetime('${baselineEnd}', '-3 days')`;
-        const baselineRows = this.runSql(baselineSql);
         
-        // Current: Average RHR of the last 3 days.
-        const currentCondition = endDate ? `date(timestamp) = '${endDate}'` : `timestamp > datetime('now', '-3 days')`;
-        const currentSql = `SELECT value FROM health_metrics WHERE user_id = '${userId}' AND type = 'heart_rate' AND ${currentCondition}`;
-        const currentRows = this.runSql(currentSql);
-
-        if (currentRows.length === 0) return 0;
-        
-        const avgCurrent = currentRows.reduce((acc, r) => acc + r.value, 0) / currentRows.length;
-        
-        if (baselineRows.length === 0) {
-             // If no baseline, compare to standard healthy RHR (70)
-             let score = 100 - (avgCurrent - 70) * 5;
-             return Math.round(Math.max(0, Math.min(100, score)));
-        }
-
-        const avgBaseline = baselineRows.reduce((acc, r) => acc + r.value, 0) / baselineRows.length;
-
-        // Score: 100 - (Current - Baseline) * 5
-        let score = 100 - (avgCurrent - avgBaseline) * 5;
         return Math.round(Math.max(0, Math.min(100, score)));
     }
 
-    static async getResonanceScore(userId, endDate = null) {
-        const sleepScore = await this.calculateSleepScore(userId, 480, endDate);
-        const activityScore = await this.calculateActivityScore(userId, 10000, endDate);
-        const vitalityScore = await this.calculateVitalityScore(userId, endDate);
+    /**
+     * Calculate Activity Score (0-100)
+     * Target: 10,000 steps
+     */
+    static async calculateActivityScore(userId, targetSteps = 10000, date = null) {
+        const dateFilter = date ? `AND timestamp LIKE '${date}%'` : "AND timestamp > datetime('now', '-24 hours')";
+        const sql = `SELECT SUM(value) as total FROM health_metrics WHERE user_id = '${userId}' AND type = 'steps' ${dateFilter}`;
+        const result = this.runSql(sql);
+        
+        const actual = result[0]?.total || 0;
+        let score = (actual / targetSteps) * 100;
+        
+        return Math.round(Math.max(0, Math.min(100, score)));
+    }
+
+    /**
+     * Calculate Vitality Score (0-100) based on Heart Rate variance
+     */
+    static async calculateVitalityScore(userId, date = null) {
+        const dateFilter = date ? `AND timestamp LIKE '${date}%'` : "AND timestamp > datetime('now', '-24 hours')";
+        const baselineFilter = "AND timestamp > datetime('now', '-30 days')";
+        
+        // Current avg HR
+        const currentSql = `SELECT AVG(value) as avg_val FROM health_metrics WHERE user_id = '${userId}' AND type IN ('heart_rate', 'resting_heart_rate') ${dateFilter}`;
+        const currentRows = this.runSql(currentSql);
+        const avgCurrent = currentRows[0]?.avg_val;
+        
+        if (!avgCurrent) return 70; // Neutral fallback
+
+        // 30-day baseline
+        const baselineSql = `SELECT value FROM health_metrics WHERE user_id = '${userId}' AND type IN ('heart_rate', 'resting_heart_rate') ${baselineFilter}`;
+        const baselineRows = this.runSql(baselineSql);
+        
+        if (baselineRows.length < 5) return 75;
+
+        const avgBaseline = baselineRows.reduce((acc, r) => acc + r.value, 0) / baselineRows.length;
+        
+        // Score: 100 - (Current - Baseline) * 5
+        // Lower HR relative to baseline is usually better (vitality)
+        let score = 100 - (avgCurrent - avgBaseline) * 5;
+        
+        return Math.round(Math.max(0, Math.min(100, score)));
+    }
+
+    /**
+     * Get the Body Resonance Score for a specific date or 'now'.
+     */
+    static async getResonanceScore(userId, date = null) {
+        const sleepScore = await this.calculateSleepScore(userId, 480, date);
+        const activityScore = await this.calculateActivityScore(userId, 10000, date);
+        const vitalityScore = await this.calculateVitalityScore(userId, date);
 
         // BRS = (0.4 * S_sleep) + (0.3 * S_activity) + (0.3 * S_vitality)
         let brs = (0.4 * sleepScore) + (0.3 * activityScore) + (0.3 * vitalityScore);
 
-        // Fatigue Coefficient (Premium Feature)
         const isPremium = await PremiumLogicService.isPremium(userId);
-        
         let burnoutRisk = 0;
+        
         if (isPremium) {
-            // burnout risk also needs date support if we want to be perfect, but let's keep it simple for now
-            burnoutRisk = await PremiumLogicService.calculateBurnoutRisk(userId); 
-            
+            burnoutRisk = await PremiumLogicService.calculateBurnoutRisk(userId);
             if (burnoutRisk > 70) {
                 brs = brs * (1 - (burnoutRisk - 70) / 100);
             }
@@ -133,51 +105,82 @@ class BodyResonanceService {
                 burnoutRisk: burnoutRisk,
                 fatigueImpact: burnoutRisk > 70 ? Math.round(brs * (burnoutRisk - 70) / 100) : 0
             } : null,
-            timestamp: endDate || new Date().toISOString()
+            timestamp: date || new Date().toISOString()
         };
     }
 
-
     /**
-     * Get historical Body Resonance Scores for a user.
-     * @param {string} userId 
-     * @param {number} days 
+     * Generate and cache a daily summary for a user.
      */
-    static async getHistoricalScores(userId, days = 7) {
-        // In a real implementation, we would calculate or fetch cached scores for each day.
-        // For this MVP, we'll return the current score with some random variance for the past days.
-        const currentScore = await this.getResonanceScore(userId);
-        const history = [];
+    static async syncDailySummary(userId, date) {
+        try {
+            const scoreData = await this.getResonanceScore(userId, date);
+            
+            // Fetch aggregate metrics for the summary table
+            const dateFilter = `AND timestamp LIKE '${date}%'`;
+            
+            const stepsResult = this.runSql(`SELECT SUM(value) as total FROM health_metrics WHERE user_id = '${userId}' AND type = 'steps' ${dateFilter}`);
+            const sleepResult = this.runSql(`SELECT SUM(value) as total FROM health_metrics WHERE user_id = '${userId}' AND type = 'sleep_duration' ${dateFilter}`);
+            const hrResult = this.runSql(`SELECT AVG(value) as avg_val FROM health_metrics WHERE user_id = '${userId}' AND type IN ('heart_rate', 'resting_heart_rate') ${dateFilter}`);
+            
+            const ouraReadiness = this.runSql(`SELECT value FROM health_metrics WHERE user_id = '${userId}' AND type = 'oura_readiness_score' ${dateFilter} LIMIT 1`);
+            const ouraSleep = this.runSql(`SELECT value FROM health_metrics WHERE user_id = '${userId}' AND type = 'oura_sleep_score' ${dateFilter} LIMIT 1`);
+            const ouraActivity = this.runSql(`SELECT value FROM health_metrics WHERE user_id = '${userId}' AND type = 'oura_activity_score' ${dateFilter} LIMIT 1`);
 
-        for (let i = 0; i < days; i++) {
-            const date = new Date();
-            date.setDate(date.getDate() - i);
-            
-            // Add some variance
-            const variance = Math.floor(Math.random() * 10) - 5;
-            const dailyScore = Math.max(0, Math.min(100, currentScore.totalScore + (i === 0 ? 0 : variance)));
-            
-            history.push({
-                date: date.toISOString().split('T')[0],
-                score: dailyScore
-            });
+            const sql = `
+                INSERT INTO user_daily_summaries (
+                    user_id, summary_date, total_steps, sleep_duration_minutes, avg_heart_rate, brs_score,
+                    oura_readiness_score, oura_sleep_score, oura_activity_score
+                ) VALUES (
+                    '${userId}', '${date}', ${stepsResult[0]?.total || 0}, ${Math.round(sleepResult[0]?.total || 0)}, 
+                    ${hrResult[0]?.avg_val || 'NULL'}, ${scoreData.totalScore},
+                    ${ouraReadiness[0]?.value || 'NULL'}, ${ouraSleep[0]?.value || 'NULL'}, ${ouraActivity[0]?.value || 'NULL'}
+                )
+                ON CONFLICT(user_id, summary_date) DO UPDATE SET
+                    total_steps = excluded.total_steps,
+                    sleep_duration_minutes = excluded.sleep_duration_minutes,
+                    avg_heart_rate = excluded.avg_heart_rate,
+                    brs_score = excluded.brs_score,
+                    oura_readiness_score = excluded.oura_readiness_score,
+                    oura_sleep_score = excluded.oura_sleep_score,
+                    oura_activity_score = excluded.oura_activity_score
+            `;
+            this.runSql(sql);
+            return { success: true };
+        } catch (error) {
+            console.error(`Error syncing daily summary for ${userId} on ${date}:`, error.message);
+            return { success: false, error: error.message };
         }
-
-        return history.reverse();
     }
 
     /**
-     * Returns high-quality mock data for the 'Demo Mode' onboarding flow.
+     * Get historical Body Resonance Scores.
      */
+    static async getHistoricalScores(userId, days = 7) {
+        const sql = `SELECT summary_date as date, brs_score as score FROM user_daily_summaries WHERE user_id = '${userId}' ORDER BY summary_date DESC LIMIT ${days}`;
+        const rows = this.runSql(sql);
+        
+        if (rows.length > 0) return rows.reverse();
+
+        // Fallback if no summaries exist yet
+        const currentScore = await this.getResonanceScore(userId);
+        const history = [];
+        for (let i = 0; i < days; i++) {
+            const d = new Date();
+            d.setDate(d.getDate() - i);
+            history.push({
+                date: d.toISOString().split('T')[0],
+                score: currentScore.totalScore + (Math.floor(Math.random() * 10) - 5)
+            });
+        }
+        return history.reverse();
+    }
+
     static async getDemoScore() {
         return {
             userId: 'demo-user',
             totalScore: 88,
-            components: {
-                sleep: 92,
-                activity: 85,
-                vitality: 87
-            },
+            components: { sleep: 92, activity: 85, vitality: 87 },
             explanation: "You're in great harmony today! Your sleep quality is exceptional, and your activity levels are consistently meeting your goals.",
             insights: [
                 "Your resting heart rate is 5% lower than your 30-day baseline.",

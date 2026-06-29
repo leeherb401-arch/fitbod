@@ -75,7 +75,6 @@ function saveIntegration(userId, tokenData) {
     const scopes = scope.split(' ');
     const id = crypto.randomUUID();
 
-    // Encrypt tokens before saving
     const encryptedAccessToken = encrypt(access_token);
     const encryptedRefreshToken = encrypt(refresh_token);
 
@@ -118,7 +117,7 @@ async function getValidAccessToken(userId) {
 }
 
 /**
- * Fetch Sleep Data from Fitbit
+ * Fetch Sleep Data
  */
 async function fetchSleep(accessToken, date) {
     try {
@@ -133,17 +132,17 @@ async function fetchSleep(accessToken, date) {
 }
 
 /**
- * Fetch Activity Data (Steps)
+ * Fetch Activities (Aggregates and List)
  */
-async function fetchSteps(accessToken, date) {
+async function fetchActivities(accessToken, date) {
     try {
         const response = await axios.get(`${FITBIT_BASE_URL}/user/-/activities/date/${date}.json`, {
             headers: { 'Authorization': `Bearer ${accessToken}` }
         });
-        return response.data.summary?.steps || 0;
+        return response.data;
     } catch (error) {
-        console.error('Error fetching Fitbit steps:', error.message);
-        return 0;
+        console.error('Error fetching Fitbit activities:', error.message);
+        return { summary: {}, activities: [] };
     }
 }
 
@@ -164,49 +163,18 @@ async function fetchRestingHeartRate(accessToken, date) {
 }
 
 /**
- * Fetch HRV
- */
-async function fetchHRV(accessToken, date) {
-    try {
-        // HRV is available to some Fitbit users, but might return 404 or empty if not supported
-        const response = await axios.get(`${FITBIT_BASE_URL}/user/-/hrv/date/${date}.json`, {
-            headers: { 'Authorization': `Bearer ${accessToken}` }
-        });
-        return response.data.hrv?.[0]?.value?.dailyRmssd || null;
-    } catch (error) {
-        // Silence HRV errors as it's often not available for all users/devices
-        return null;
-    }
-}
-
-/**
- * Fetch Weight
- */
-async function fetchWeight(accessToken, date) {
-    try {
-        const response = await axios.get(`${FITBIT_BASE_URL}/user/-/body/log/weight/date/${date}.json`, {
-            headers: { 'Authorization': `Bearer ${accessToken}` }
-        });
-        return response.data.weight?.[0]?.weight || null;
-    } catch (error) {
-        return null;
-    }
-}
-
-/**
  * Sync Fitbit Data
  */
 async function syncData(userId, startDate, endDate) {
     try {
         const accessToken = await getValidAccessToken(userId);
-        
         const start = new Date(startDate);
         const end = new Date(endDate);
 
         for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
             const dateStr = d.toISOString().split('T')[0];
             
-            // Sync Sleep
+            // 1. Sync Sleep
             const sleepItems = await fetchSleep(accessToken, dateStr);
             for (const item of sleepItems) {
                 const sql = `INSERT INTO health_metrics (id, user_id, type, value, unit, source, timestamp)
@@ -220,36 +188,35 @@ async function syncData(userId, startDate, endDate) {
                 }
             }
 
-            // Sync Steps
-            const steps = await fetchSteps(accessToken, dateStr);
-            if (steps > 0) {
+            // 2. Sync Activities & Aggregates
+            const activityData = await fetchActivities(accessToken, dateStr);
+            
+            // Aggregates
+            if (activityData.summary?.steps) {
                 const stepsSql = `INSERT INTO health_metrics (id, user_id, type, value, unit, source, timestamp)
-                                 VALUES ('${crypto.randomUUID()}', '${userId}', 'steps', ${steps}, 'steps', 'fitbit', '${dateStr}T00:00:00Z')`;
+                                 VALUES ('${crypto.randomUUID()}', '${userId}', 'steps', ${activityData.summary.steps}, 'steps', 'fitbit', '${dateStr}T00:00:00Z')`;
                 DbService.runSql(stepsSql);
             }
+            if (activityData.summary?.activityCalories) {
+                const calSql = `INSERT INTO health_metrics (id, user_id, type, value, unit, source, timestamp)
+                               VALUES ('${crypto.randomUUID()}', '${userId}', 'calories_burned', ${activityData.summary.activityCalories}, 'kcal', 'fitbit', '${dateStr}T00:00:00Z')`;
+                DbService.runSql(calSql);
+            }
 
-            // Sync Resting Heart Rate
+            // Individual Activities (Workouts)
+            for (const act of activityData.activities) {
+                const sql = `INSERT INTO activities (id, user_id, activity_type, start_time, end_time, duration_seconds, distance_meters, calories, source, raw_data)
+                             VALUES ('${crypto.randomUUID()}', '${userId}', '${act.name}', '${dateStr}T${act.startTime}:00Z', NULL, 
+                             ${Math.round(act.duration / 1000)}, ${act.distance || 0}, ${act.calories}, 'fitbit', '${JSON.stringify(act)}')`;
+                DbService.runSql(sql);
+            }
+
+            // 3. Sync Resting Heart Rate
             const restingHR = await fetchRestingHeartRate(accessToken, dateStr);
             if (restingHR) {
                 const hrSql = `INSERT INTO health_metrics (id, user_id, type, value, unit, source, timestamp)
                              VALUES ('${crypto.randomUUID()}', '${userId}', 'resting_heart_rate', ${restingHR}, 'bpm', 'fitbit', '${dateStr}T00:00:00Z')`;
                 DbService.runSql(hrSql);
-            }
-
-            // Sync HRV
-            const hrv = await fetchHRV(accessToken, dateStr);
-            if (hrv) {
-                const hrvSql = `INSERT INTO health_metrics (id, user_id, type, value, unit, source, timestamp)
-                               VALUES ('${crypto.randomUUID()}', '${userId}', 'hrv', ${hrv}, 'ms', 'fitbit', '${dateStr}T00:00:00Z')`;
-                DbService.runSql(hrvSql);
-            }
-
-            // Sync Weight
-            const weight = await fetchWeight(accessToken, dateStr);
-            if (weight) {
-                const weightSql = `INSERT INTO health_metrics (id, user_id, type, value, unit, source, timestamp)
-                                  VALUES ('${crypto.randomUUID()}', '${userId}', 'weight', ${weight}, 'kg', 'fitbit', '${dateStr}T00:00:00Z')`;
-                DbService.runSql(weightSql);
             }
         }
 
