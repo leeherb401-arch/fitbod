@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const { execSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -128,8 +129,8 @@ class VoiceProcessingService {
         const metrics = await this.mapToMetrics(transcription);
 
         for (const metric of metrics) {
-            const sql = `INSERT INTO health_metrics (user_id, type, value, unit, source, timestamp) 
-                         VALUES ('${userId}', '${metric.type}', ${metric.value}, '${metric.unit}', '${metric.source}', datetime('now'))`;
+            const sql = `INSERT INTO health_metrics (id, user_id, type, value, unit, source, timestamp) 
+                         VALUES ('${crypto.randomUUID()}', '${userId}', '${metric.type}', ${metric.value}, '${metric.unit}', '${metric.source}', datetime('now'))`;
             this.runSql(sql);
         }
 

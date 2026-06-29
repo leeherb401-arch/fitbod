@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const express = require('express');
 
 // Normalize environment variables if lead provided them with different names
@@ -258,8 +259,8 @@ app.post('/api/health-metrics/batch', async (req, res) => {
         }
 
         for (const metric of metrics) {
-            const sql = `INSERT INTO health_metrics (user_id, type, value, unit, source, timestamp, end_timestamp, metadata)
-                         VALUES ('${userId}', '${metric.type}', ${metric.value}, '${metric.unit}', '${metric.source || 'mobile'}', 
+            const sql = `INSERT INTO health_metrics (id, user_id, type, value, unit, source, timestamp, end_timestamp, metadata)
+                         VALUES ('${require('crypto').randomUUID()}', '${userId}', '${metric.type}', ${metric.value}, '${metric.unit}', '${metric.source || 'mobile'}', 
                          '${metric.timestamp}', ${metric.end_timestamp ? `'${metric.end_timestamp}'` : 'NULL'}, 
                          ${metric.metadata ? `'${JSON.stringify(metric.metadata)}'` : 'NULL'})`;
             DbService.runSql(sql);

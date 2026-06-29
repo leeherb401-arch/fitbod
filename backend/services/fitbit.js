@@ -1,10 +1,12 @@
 const axios = require('axios');
-const { execSync } = require('child_process');
 const crypto = require('crypto');
+const { execSync } = require('child_process');
+const DbService = require('./db');
 const { encrypt, decrypt } = require('./encryption');
 
 const FITBIT_AUTH_URL = 'https://www.fitbit.com/oauth2/authorize';
 const FITBIT_TOKEN_URL = 'https://api.fitbit.com/oauth2/token';
+const FITBIT_BASE_URL = 'https://api.fitbit.com/1';
 
 const CONFIG = {
     clientId: process.env.FITBIT_CLIENT_ID || 'MOCK_CLIENT_ID',
@@ -32,20 +34,17 @@ function getAuthUrl(state) {
  */
 async function exchangeCodeForTokens(code) {
     const authHeader = Buffer.from(`${CONFIG.clientId}:${CONFIG.clientSecret}`).toString('base64');
-    
     const params = new URLSearchParams({
         code,
         grant_type: 'authorization_code',
         redirect_uri: CONFIG.redirectUri
     });
-
     const response = await axios.post(FITBIT_TOKEN_URL, params.toString(), {
         headers: {
             'Authorization': `Basic ${authHeader}`,
             'Content-Type': 'application/x-www-form-urlencoded'
         }
     });
-
     return response.data;
 }
 
@@ -54,19 +53,16 @@ async function exchangeCodeForTokens(code) {
  */
 async function refreshTokens(refreshToken) {
     const authHeader = Buffer.from(`${CONFIG.clientId}:${CONFIG.clientSecret}`).toString('base64');
-    
     const params = new URLSearchParams({
         grant_type: 'refresh_token',
         refresh_token: refreshToken
     });
-
     const response = await axios.post(FITBIT_TOKEN_URL, params.toString(), {
         headers: {
             'Authorization': `Basic ${authHeader}`,
             'Content-Type': 'application/x-www-form-urlencoded'
         }
     });
-
     return response.data;
 }
 
@@ -86,14 +82,14 @@ function saveIntegration(userId, tokenData) {
     try {
         // Delete existing integration for this user/provider first to handle UNIQUE constraint
         const deleteSql = `DELETE FROM integrations WHERE user_id = '${userId}' AND provider = 'fitbit'`;
-        execSync(`team-db "${deleteSql.replace(/"/g, '\\"')}"`);
+        DbService.runSql(deleteSql);
 
         // Insert new record
         const insertSql = `
             INSERT INTO integrations (id, user_id, provider, provider_user_id, access_token, refresh_token, expires_at, scopes, status)
             VALUES ('${id}', '${userId}', 'fitbit', '${providerUserId}', '${encryptedAccessToken}', '${encryptedRefreshToken}', '${expiresAt}', '${JSON.stringify(scopes)}', 'active')
         `;
-        execSync(`team-db "${insertSql.replace(/"/g, '\\"')}"`);
+        DbService.runSql(insertSql);
         return true;
     } catch (error) {
         console.error('Error saving integration:', error.message);
@@ -101,9 +97,131 @@ function saveIntegration(userId, tokenData) {
     }
 }
 
+/**
+ * Get Valid Access Token for User
+ */
+async function getValidAccessToken(userId) {
+    const sql = `SELECT * FROM integrations WHERE user_id = '${userId}' AND provider = 'fitbit'`;
+    const rows = DbService.runSql(sql);
+
+    if (rows.length === 0) throw new Error('Fitbit integration not found');
+
+    const integration = rows[0];
+    const expiresAt = new Date(integration.expires_at);
+
+    if (expiresAt < new Date()) {
+        const refreshToken = decrypt(integration.refresh_token);
+        const tokenData = await refreshTokens(refreshToken);
+        await saveIntegration(userId, tokenData);
+        return tokenData.access_token;
+    }
+
+    return decrypt(integration.access_token);
+}
+
+/**
+ * Fetch Sleep Data from Fitbit
+ */
+async function fetchSleep(accessToken, date) {
+    try {
+        const response = await axios.get(`${FITBIT_BASE_URL}/user/-/sleep/date/${date}.json`, {
+            headers: { 'Authorization': `Bearer ${accessToken}` }
+        });
+        return response.data.sleep || [];
+    } catch (error) {
+        console.error('Error fetching Fitbit sleep data:', error.message);
+        return [];
+    }
+}
+
+/**
+ * Fetch Activity Data (Steps)
+ */
+async function fetchSteps(accessToken, date) {
+    try {
+        const response = await axios.get(`${FITBIT_BASE_URL}/user/-/activities/date/${date}.json`, {
+            headers: { 'Authorization': `Bearer ${accessToken}` }
+        });
+        return response.data.summary?.steps || 0;
+    } catch (error) {
+        console.error('Error fetching Fitbit steps:', error.message);
+        return 0;
+    }
+}
+
+/**
+ * Fetch Heart Rate (Resting)
+ */
+async function fetchRestingHeartRate(accessToken, date) {
+    try {
+        const response = await axios.get(`${FITBIT_BASE_URL}/user/-/activities/heart/date/${date}/1d.json`, {
+            headers: { 'Authorization': `Bearer ${accessToken}` }
+        });
+        const heartRates = response.data['activities-heart'];
+        return heartRates?.[0]?.value?.restingHeartRate || null;
+    } catch (error) {
+        console.error('Error fetching Fitbit heart rate:', error.message);
+        return null;
+    }
+}
+
+/**
+ * Sync Fitbit Data
+ */
+async function syncData(userId, startDate, endDate) {
+    try {
+        const accessToken = await getValidAccessToken(userId);
+        
+        // Fitbit API works better day by day for some endpoints
+        const start = new Date(startDate);
+        const end = new Date(endDate);
+
+        for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+            const dateStr = d.toISOString().split('T')[0];
+            
+            // Sync Sleep
+            const sleepItems = await fetchSleep(accessToken, dateStr);
+            for (const item of sleepItems) {
+                const sql = `INSERT INTO health_metrics (id, user_id, type, value, unit, source, timestamp)
+                             VALUES ('${crypto.randomUUID()}', '${userId}', 'sleep_duration', ${item.duration / 60000}, 'minutes', 'fitbit', '${item.startTime}Z')`;
+                DbService.runSql(sql);
+                
+                if (item.efficiency) {
+                    const efficiencySql = `INSERT INTO health_metrics (id, user_id, type, value, unit, source, timestamp)
+                                         VALUES ('${crypto.randomUUID()}', '${userId}', 'sleep_efficiency', ${item.efficiency}, 'percentage', 'fitbit', '${item.startTime}Z')`;
+                    DbService.runSql(efficiencySql);
+                }
+            }
+
+            // Sync Steps
+            const steps = await fetchSteps(accessToken, dateStr);
+            if (steps > 0) {
+                const stepsSql = `INSERT INTO health_metrics (id, user_id, type, value, unit, source, timestamp)
+                                 VALUES ('${crypto.randomUUID()}', '${userId}', 'steps', ${steps}, 'steps', 'fitbit', '${dateStr}T00:00:00Z')`;
+                DbService.runSql(stepsSql);
+            }
+
+            // Sync Resting Heart Rate
+            const restingHR = await fetchRestingHeartRate(accessToken, dateStr);
+            if (restingHR) {
+                const hrSql = `INSERT INTO health_metrics (id, user_id, type, value, unit, source, timestamp)
+                             VALUES ('${crypto.randomUUID()}', '${userId}', 'resting_heart_rate', ${restingHR}, 'bpm', 'fitbit', '${dateStr}T00:00:00Z')`;
+                DbService.runSql(hrSql);
+            }
+        }
+
+        return { success: true };
+    } catch (error) {
+        console.error(`Fitbit sync failed for user ${userId}:`, error.message);
+        return { success: false, error: error.message };
+    }
+}
+
 module.exports = {
     getAuthUrl,
     exchangeCodeForTokens,
     refreshTokens,
-    saveIntegration
+    saveIntegration,
+    getValidAccessToken,
+    syncData
 };

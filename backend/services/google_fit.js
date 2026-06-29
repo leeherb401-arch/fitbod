@@ -1,19 +1,21 @@
 const axios = require('axios');
-const { execSync } = require('child_process');
 const crypto = require('crypto');
-const { encrypt } = require('./encryption');
+const { execSync } = require('child_process');
+const DbService = require('./db');
+const { encrypt, decrypt } = require('./encryption');
 
 const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
+const GOOGLE_FIT_BASE_URL = 'https://www.googleapis.com/fitness/v1/users/me';
 
 const CONFIG = {
-    clientId: process.env.GOOGLE_CLIENT_ID || 'MOCK_GOOGLE_CLIENT_ID',
-    clientSecret: process.env.GOOGLE_CLIENT_SECRET || 'MOCK_GOOGLE_CLIENT_SECRET',
-    redirectUri: process.env.GOOGLE_REDIRECT_URI || 'http://localhost:3000/api/auth/callback/google',
+    clientId: process.env.GOOGLE_CLIENT_ID || 'MOCK_CLIENT_ID',
+    clientSecret: process.env.GOOGLE_CLIENT_SECRET || 'MOCK_CLIENT_SECRET',
+    redirectUri: process.env.GOOGLE_REDIRECT_URI || 'http://localhost:3000/api/auth/callback/google-fit',
     scopes: [
         'https://www.googleapis.com/auth/fitness.activity.read',
         'https://www.googleapis.com/auth/fitness.body.read',
-        'https://www.googleapis.com/auth/fitness.location.read',
+        'https://www.googleapis.com/auth/fitness.heart_rate.read',
         'https://www.googleapis.com/auth/fitness.sleep.read',
         'email',
         'profile'
@@ -47,13 +49,11 @@ async function exchangeCodeForTokens(code) {
         redirect_uri: CONFIG.redirectUri,
         grant_type: 'authorization_code'
     });
-
     const response = await axios.post(GOOGLE_TOKEN_URL, params.toString(), {
         headers: {
             'Content-Type': 'application/x-www-form-urlencoded'
         }
     });
-
     return response.data;
 }
 
@@ -67,13 +67,11 @@ async function refreshTokens(refreshToken) {
         refresh_token: refreshToken,
         grant_type: 'refresh_token'
     });
-
     const response = await axios.post(GOOGLE_TOKEN_URL, params.toString(), {
         headers: {
             'Content-Type': 'application/x-www-form-urlencoded'
         }
     });
-
     return response.data;
 }
 
@@ -92,14 +90,14 @@ function saveIntegration(userId, tokenData) {
     try {
         // Delete existing integration for this user/provider first
         const deleteSql = `DELETE FROM integrations WHERE user_id = '${userId}' AND provider = 'google_fit'`;
-        execSync(`team-db "${deleteSql.replace(/"/g, '\\"')}"`);
+        DbService.runSql(deleteSql);
 
         // Insert new record
         const insertSql = `
             INSERT INTO integrations (id, user_id, provider, access_token, refresh_token, expires_at, scopes, status)
             VALUES ('${id}', '${userId}', 'google_fit', '${encryptedAccessToken}', '${encryptedRefreshToken}', '${expiresAt}', '${JSON.stringify(scope.split(' '))}', 'active')
         `;
-        execSync(`team-db "${insertSql.replace(/"/g, '\\"')}"`);
+        DbService.runSql(insertSql);
         return true;
     } catch (error) {
         console.error('Error saving Google Fit integration:', error.message);
@@ -107,9 +105,99 @@ function saveIntegration(userId, tokenData) {
     }
 }
 
+/**
+ * Get Valid Access Token for User
+ */
+async function getValidAccessToken(userId) {
+    const sql = `SELECT * FROM integrations WHERE user_id = '${userId}' AND provider = 'google_fit'`;
+    const rows = DbService.runSql(sql);
+
+    if (rows.length === 0) throw new Error('Google Fit integration not found');
+
+    const integration = rows[0];
+    const expiresAt = new Date(integration.expires_at);
+
+    if (expiresAt < new Date()) {
+        const refreshToken = decrypt(integration.refresh_token);
+        const tokenData = await refreshTokens(refreshToken);
+        // Google might not return a new refresh token, so reuse the old one if missing
+        if (!tokenData.refresh_token) tokenData.refresh_token = refreshToken;
+        await saveIntegration(userId, tokenData);
+        return tokenData.access_token;
+    }
+
+    return decrypt(integration.access_token);
+}
+
+/**
+ * Fetch Aggregate Data from Google Fit
+ */
+async function fetchAggregateData(accessToken, dataType, startTimeMillis, endTimeMillis) {
+    try {
+        const response = await axios.post(`${GOOGLE_FIT_BASE_URL}/dataset:aggregate`, {
+            aggregateBy: [{ dataTypeName: dataType }],
+            bucketByTime: { durationMillis: endTimeMillis - startTimeMillis },
+            startTimeMillis,
+            endTimeMillis
+        }, {
+            headers: { 'Authorization': `Bearer ${accessToken}` }
+        });
+        return response.data.bucket || [];
+    } catch (error) {
+        console.error(`Error fetching Google Fit data (${dataType}):`, error.message);
+        return [];
+    }
+}
+
+/**
+ * Sync Google Fit Data
+ */
+async function syncData(userId, startDate, endDate) {
+    try {
+        const accessToken = await getValidAccessToken(userId);
+        const startTimeMillis = new Date(startDate).getTime();
+        const endTimeMillis = new Date(endDate).getTime();
+
+        // Sync Steps
+        const stepsBuckets = await fetchAggregateData(accessToken, 'com.google.step_count.delta', startTimeMillis, endTimeMillis);
+        for (const bucket of stepsBuckets) {
+            for (const dataset of bucket.dataset) {
+                for (const point of dataset.point) {
+                    const steps = point.value[0].intVal;
+                    const timestamp = new Date(parseInt(point.startTimeNanos) / 1000000).toISOString();
+                    const sql = `INSERT INTO health_metrics (id, user_id, type, value, unit, source, timestamp)
+                                 VALUES ('${crypto.randomUUID()}', '${userId}', 'steps', ${steps}, 'steps', 'google_fit', '${timestamp}')`;
+                    DbService.runSql(sql);
+                }
+            }
+        }
+
+        // Sync Heart Rate
+        const hrBuckets = await fetchAggregateData(accessToken, 'com.google.heart_rate.bpm', startTimeMillis, endTimeMillis);
+        for (const bucket of hrBuckets) {
+            for (const dataset of bucket.dataset) {
+                for (const point of dataset.point) {
+                    const bpm = point.value[0].fpVal;
+                    const timestamp = new Date(parseInt(point.startTimeNanos) / 1000000).toISOString();
+                    const sql = `INSERT INTO health_metrics (id, user_id, type, value, unit, source, timestamp)
+                                 VALUES ('${crypto.randomUUID()}', '${userId}', 'heart_rate', ${bpm}, 'bpm', 'google_fit', '${timestamp}')`;
+                    DbService.runSql(sql);
+                }
+            }
+        }
+
+        return { success: true };
+    } catch (error) {
+        console.error(`Google Fit sync failed for user ${userId}:`, error.message);
+        return { success: false, error: error.message };
+    }
+}
+
 module.exports = {
     getAuthUrl,
     exchangeCodeForTokens,
     refreshTokens,
-    saveIntegration
+    saveIntegration,
+    getValidAccessToken,
+    syncData
 };
