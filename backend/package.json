@@ -1,0 +1,29 @@
+{
+  "name": "backend",
+  "version": "1.0.0",
+  "description": "",
+  "main": "backend-api.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@stablelib/ed25519": "^2.1.0",
+    "@stablelib/x25519": "^2.0.1",
+    "axios": "^1.18.1",
+    "crypto": "^1.0.1",
+    "express": "^5.2.1",
+    "form-data": "^4.0.6",
+    "gray-matter": "^4.0.3",
+    "mixpanel": "^0.22.0",
+    "node-cron": "^4.5.0",
+    "openai": "^6.45.0",
+    "query-string": "^9.4.0",
+    "resend": "^6.14.0",
+    "sitemap": "^9.0.1",
+    "sitemaps": "^2.0.6"
+  }
+}

@@ -91,7 +91,22 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // --- Launch HQ Dashboard ---
+  if (pathname === '/owner/dashboard' || pathname === '/launch-hq') {
+    fs.readFile(path.join(PUBLIC_DIR, 'owner-dashboard.html'), (err, data) => {
+      if (err) {
+        res.writeHead(404, { 'Content-Type': 'text/plain' });
+        res.end('Launch HQ not found');
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(data);
+    });
+    return;
+  }
+
   // --- Serve Static Files ---
+  // Priority: 1. /public (landing page), 2. /dist (Expo web export)
   let filePath = path.join(PUBLIC_DIR, pathname === '/' ? 'index.html' : pathname);
 
   const ext = path.extname(filePath);
@@ -99,14 +114,27 @@ const server = http.createServer((req, res) => {
 
   fs.readFile(filePath, (err, data) => {
     if (err) {
-      // SPA fallback: serve index.html for any unmatched route
-      fs.readFile(path.join(PUBLIC_DIR, 'index.html'), (err2, data2) => {
+      // Fallback to dist/ directory (Expo web build)
+      const DIST_DIR = path.join(__dirname, 'dist');
+      filePath = path.join(DIST_DIR, pathname === '/' ? 'index.html' : pathname);
+      const ext2 = path.extname(filePath);
+      const contentType2 = MIME_TYPES[ext2] || 'application/octet-stream';
+
+      fs.readFile(filePath, (err2, data2) => {
         if (err2) {
-          res.writeHead(404, { 'Content-Type': 'text/plain' });
-          res.end('404 Not Found');
+          // SPA fallback: serve index.html from public
+          fs.readFile(path.join(PUBLIC_DIR, 'index.html'), (err3, data3) => {
+            if (err3) {
+              res.writeHead(404, { 'Content-Type': 'text/plain' });
+              res.end('404 Not Found');
+              return;
+            }
+            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+            res.end(data3);
+          });
           return;
         }
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.writeHead(200, { 'Content-Type': contentType2 });
         res.end(data2);
       });
       return;
@@ -126,7 +154,10 @@ server.listen(PORT, HOST, () => {
   console.log(`   GET  /api/waitlist/count`);
   console.log(`   GET  /api/blog/posts`);
   console.log(`   GET  /api/blog/posts/:slug`);
-  console.log(`   GET  /api/seo/metadata?path=/`);
+  console.log(`   GET  /api/seo/metadata`);
   console.log(`   GET  /sitemap.xml`);
   console.log(`   GET  /robots.txt`);
+  console.log(`\n📱 Production Build: EAS (Android AAB / iOS IPA)`);
+  console.log(`   - Bundle ID: com.coreunity.app`);
+  console.log(`   - Version: 1.0.0 (build 1)`);
 });

@@ -191,6 +191,79 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // --- Coaching Alerts ---
+  if (pathname === '/api/coaching/alerts' && req.method === 'GET') {
+    const now = new Date();
+    const mockAlerts = [
+      {
+        id: 'ca-001',
+        title: 'Sleep Recovery Needed',
+        message: 'Your sleep score has been below 70 for 3 consecutive nights. Consider a rest day and early bedtime tonight to avoid HRV decline.',
+        severity: 'warning',
+        category: 'sleep',
+        timestamp: new Date(now.getTime() - 1 * 3600000).toISOString(),
+        action: 'View Sleep Tips',
+        isRead: false,
+      },
+      {
+        id: 'ca-002',
+        title: 'Activity Balance Check',
+        message: 'Your activity-to-rest ratio is 3:1 this week — ideal for endurance building. Maintain current training load.',
+        severity: 'info',
+        category: 'activity',
+        timestamp: new Date(now.getTime() - 4 * 3600000).toISOString(),
+        action: 'See Week Overview',
+        isRead: false,
+      },
+      {
+        id: 'ca-003',
+        title: 'Stress Spike Detected',
+        message: 'Your resting heart rate is 8 bpm above baseline. This may be early signs of accumulated fatigue. Consider a light recovery day.',
+        severity: 'critical',
+        category: 'heart_rate',
+        timestamp: new Date(now.getTime() - 12 * 3600000).toISOString(),
+        action: 'Breathing Exercise',
+        isRead: false,
+      },
+    ];
+
+    res.writeHead(200);
+    res.end(JSON.stringify({ alerts: mockAlerts, count: mockAlerts.length }));
+    return;
+  }
+
+  // --- Stats Dashboard ---
+  if (pathname === '/api/stats' && req.method === 'GET') {
+    const waitlistResult = teamDb('SELECT COUNT(*) as count FROM waitlist');
+    const waitlistCount = waitlistResult && waitlistResult[0] ? waitlistResult[0].count : 0;
+
+    const recentResult = teamDb(
+      `SELECT email, source, created_at FROM waitlist ORDER BY created_at DESC LIMIT 5`
+    ) || [];
+
+    const recentSignups = recentResult.map(row => {
+      const parts = row.email.split('@');
+      const domain = parts.length > 1 ? parts[1] : 'unknown';
+      const anonymized = parts[0].substring(0, 2) + '***@' + domain;
+      return {
+        email: anonymized,
+        source: row.source || 'web',
+        createdAt: row.created_at,
+      };
+    });
+
+    res.writeHead(200);
+    res.end(JSON.stringify({
+      waitlistCount,
+      founderSlotsTotal: 1000,
+      founderSlotsSold: waitlistCount,
+      founderSlotsRemaining: Math.max(0, 1000 - waitlistCount),
+      recentSignups,
+      updatedAt: new Date().toISOString(),
+    }));
+    return;
+  }
+
   // 404
   res.writeHead(404);
   res.end(JSON.stringify({ error: 'Not found' }));
@@ -201,6 +274,8 @@ server.listen(PORT, HOST, () => {
   console.log(`📡 Serving on http://${HOST}:${PORT}`);
   console.log(`📊 Endpoints:`);
   console.log(`   GET  /api/health`);
+  console.log(`   GET  /api/stats  → real-time DB stats`);
+  console.log(`   GET  /api/coaching/alerts`);
   console.log(`   POST /api/waitlist  → writes to team-db waitlist table`);
   console.log(`   GET  /api/waitlist/count`);
   console.log(`   GET  /api/blog/posts`);

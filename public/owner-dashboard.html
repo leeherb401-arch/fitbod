@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Launch HQ — CoreUnity</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #0F172A;
+      color: #E2E8F0;
+      min-height: 100vh;
+    }
+    .container { max-width: 900px; margin: 0 auto; padding: 40px 24px; }
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 40px; padding-bottom: 24px; border-bottom: 1px solid #1E293B;
+    }
+    .logo { font-size: 20px; font-weight: 800; color: #10B981; }
+    .logo span { color: #64748B; font-weight: 400; }
+    .badge { background: #8B5CF6; padding: 4px 12px; border-radius: 6px; font-size: 12px; font-weight: 700; color: white; }
+    .stats-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 32px; }
+    .stat-card {
+      background: #1E293B; border-radius: 12px; padding: 24px; border: 1px solid #334155;
+      position: relative; overflow: hidden;
+    }
+    .stat-card .label { font-size: 12px; color: #64748B; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px; }
+    .stat-card .value { font-size: 36px; font-weight: 800; color: #F1F5F9; }
+    .stat-card .sub { font-size: 13px; color: #64748B; margin-top: 4px; }
+    .stat-card .trend-up { color: #10B981; }
+    .stat-card.accent-green { border-color: #10B98140; }
+    .stat-card.accent-green .value { color: #10B981; }
+    .stat-card.accent-purple { border-color: #8B5CF640; }
+    .stat-card.accent-purple .value { color: #8B5CF6; }
+    .section-title { font-size: 14px; font-weight: 700; color: #94A3B8; margin-bottom: 16px; text-transform: uppercase; letter-spacing: 1px; }
+    .activity-list { background: #1E293B; border-radius: 12px; border: 1px solid #334155; overflow: hidden; }
+    .activity-item {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 14px 20px; border-bottom: 1px solid #334155;
+    }
+    .activity-item:last-child { border-bottom: none; }
+    .activity-email { font-size: 14px; color: #CBD5E1; font-family: monospace; }
+    .activity-source { font-size: 11px; color: #64748B; background: #0F172A; padding: 2px 8px; border-radius: 4px; }
+    .activity-time { font-size: 12px; color: #64748B; }
+    .empty-state { padding: 32px; text-align: center; color: #64748B; font-size: 14px; }
+    .refresh-bar {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-top: 24px; padding: 12px 16px; background: #1E293B; border-radius: 8px; font-size: 12px; color: #64748B;
+    }
+    .refresh-btn {
+      background: #10B981; color: white; border: none; padding: 6px 16px;
+      border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .refresh-btn:hover { background: #059669; }
+    .progress-milestone { margin-top: 24px; }
+    .progress-bar { height: 8px; background: #1E293B; border-radius: 4px; overflow: hidden; margin-top: 8px; }
+    .progress-fill { height: 100%; background: linear-gradient(90deg, #10B981, #8B5CF6); border-radius: 4px; transition: width 0.5s ease; }
+    .progress-labels { display: flex; justify-content: space-between; margin-top: 6px; font-size: 11px; color: #64748B; }
+    .last-updated { font-size: 11px; color: #475569; }
+    .loading { opacity: 0.5; pointer-events: none; }
+    @media (max-width: 640px) { .stats-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="logo">CoreUnity <span>Launch HQ</span></div>
+      <div class="badge">🔒 Private</div>
+    </header>
+
+    <!-- Stats Grid -->
+    <div class="stats-grid" id="statsGrid">
+      <div class="stat-card accent-green">
+        <div class="label">Waitlist Signups</div>
+        <div class="value" id="waitlistCount">—</div>
+        <div class="sub">Total registered users</div>
+      </div>
+      <div class="stat-card accent-purple">
+        <div class="label">Founder Slots Sold</div>
+        <div class="value" id="founderSold">—</div>
+        <div class="sub">of <span id="founderTotal">1,000</span> total</div>
+      </div>
+      <div class="stat-card">
+        <div class="label">Slots Remaining</div>
+        <div class="value trend-up" id="slotsRemaining">—</div>
+        <div class="sub">Still available</div>
+      </div>
+    </div>
+
+    <!-- Progress Bar -->
+    <div class="progress-milestone">
+      <div class="section-title">Founder Slots Progress</div>
+      <div class="progress-bar">
+        <div class="progress-fill" id="progressFill" style="width: 0%;"></div>
+      </div>
+      <div class="progress-labels">
+        <span id="progressLabel">0 of 1,000 sold</span>
+        <span id="progressPercent">0%</span>
+      </div>
+    </div>
+
+    <!-- Recent Activity -->
+    <div style="margin-top: 32px;">
+      <div class="section-title">Recent Signups</div>
+      <div class="activity-list" id="activityList">
+        <div class="empty-state">Loading...</div>
+      </div>
+    </div>
+
+    <!-- Refresh Bar -->
+    <div class="refresh-bar">
+      <span class="last-updated" id="lastUpdated">Last updated: —</span>
+      <button class="refresh-btn" onclick="refreshStats()">🔄 Refresh</button>
+    </div>
+  </div>
+
+  <script>
+    async function refreshStats() {
+      const grid = document.getElementById('statsGrid');
+      grid.classList.add('loading');
+
+      try {
+        const res = await fetch('/api/stats');
+        const data = await res.json();
+
+        document.getElementById('waitlistCount').textContent = data.waitlistCount;
+        document.getElementById('founderSold').textContent = data.founderSlotsSold;
+        document.getElementById('founderTotal').textContent = data.founderSlotsTotal.toLocaleString();
+        document.getElementById('slotsRemaining').textContent = data.founderSlotsRemaining;
+
+        const pct = data.founderSlotsTotal > 0
+          ? Math.round((data.founderSlotsSold / data.founderSlotsTotal) * 100)
+          : 0;
+        document.getElementById('progressFill').style.width = Math.min(pct, 100) + '%';
+        document.getElementById('progressLabel').textContent = `${data.founderSlotsSold} of ${data.founderSlotsTotal.toLocaleString()} sold`;
+        document.getElementById('progressPercent').textContent = pct + '%';
+
+        // Recent signups
+        const list = document.getElementById('activityList');
+        if (data.recentSignups && data.recentSignups.length > 0) {
+          list.innerHTML = data.recentSignups.map(s => {
+            const timeAgo = timeSince(s.createdAt);
+            return \`
+              <div class="activity-item">
+                <span class="activity-email">\${s.email}</span>
+                <div>
+                  <span class="activity-source">\${s.source}</span>
+                  <span class="activity-time" style="margin-left:8px;">\${timeAgo}</span>
+                </div>
+              </div>
+            \`;
+          }).join('');
+        } else {
+          list.innerHTML = '<div class="empty-state">No signups yet</div>';
+        }
+
+        document.getElementById('lastUpdated').textContent = 'Last updated: ' + new Date(data.updatedAt).toLocaleTimeString();
+      } catch(e) {
+        document.getElementById('statsGrid').innerHTML = '<div class="empty-state">⚠️ Could not load stats. Is the backend running?</div>';
+      } finally {
+        grid.classList.remove('loading');
+      }
+    }
+
+    function timeSince(isoDate) {
+      const now = new Date();
+      const date = new Date(isoDate.replace(' ', 'T') + 'Z');
+      const diff = Math.floor((now - date) / 1000);
+      if (diff < 60) return 'just now';
+      if (diff < 3600) return Math.floor(diff / 60) + 'm ago';
+      if (diff < 86400) return Math.floor(diff / 3600) + 'h ago';
+      return Math.floor(diff / 86400) + 'd ago';
+    }
+
+    // Auto-refresh on load
+    refreshStats();
+    // Auto-refresh every 30 seconds
+    setInterval(refreshStats, 30000);
+  </script>
+</body>
+</html>

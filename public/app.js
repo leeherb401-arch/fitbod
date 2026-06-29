@@ -1,4 +1,4 @@
-// Fitbod Landing Page - Interactive JavaScript
+// CoreUnity Landing Page - Interactive JavaScript
 
 // --- Gauge Animation ---
 function animateGauge() {
@@ -357,4 +357,57 @@ document.addEventListener('DOMContentLoaded', () => {
   animateScore();
   buildCorrelationChart();
   renderBlogList();
+  fetchLiveStats();
 });
+
+// --- Fetch live stats from backend ---
+async function fetchLiveStats() {
+  try {
+    const res = await fetch('/api/stats');
+    if (!res.ok) return; // Silently fall back to hardcoded
+    const data = await res.json();
+
+    const count = data.waitlistCount;
+    const remaining = data.founderSlotsRemaining;
+    const pct = data.founderSlotsTotal > 0
+      ? Math.round((data.founderSlotsSold / data.founderSlotsTotal) * 100)
+      : 0;
+
+    // Update hero stat
+    const heroValue = document.querySelector('.hero-stat-value');
+    if (heroValue) heroValue.textContent = count + '+';
+
+    // Update founder slots remaining
+    const slotsLeft = document.getElementById('founderSlotsLeft');
+    if (slotsLeft) slotsLeft.textContent = remaining;
+
+    // Update milestone
+    const milestoneSold = document.querySelector('.founders-progress-milestones');
+    if (milestoneSold) {
+      milestoneSold.innerHTML = `
+        <span style="color:var(--primary);font-weight:700;">✓ ${Math.min(count, 500)} sold</span>
+        <span style="color:var(--primary);font-weight:700;">✓ ${count} joined</span>
+      `;
+    }
+
+    // Update progress bar
+    const fill = document.querySelector('.founders-progress-fill');
+    if (fill) fill.style.width = Math.min(pct, 100) + '%';
+
+    // Update waitlist social proof
+    const joinText = document.querySelector('.waitlist-inner p');
+    if (joinText) {
+      joinText.textContent = `Join ${count}+ early adopters. Get early access and lock in founder pricing.`;
+    }
+
+    // Update waitlist count in waitlist section
+    const waitlistCountEl = document.getElementById('waitlistCount');
+    if (waitlistCountEl) waitlistCountEl.textContent = count;
+
+    // Update progress track fill
+    const progressFill = document.querySelector('.founders-progress-fill');
+    if (progressFill) progressFill.style.width = Math.min(pct, 100) + '%';
+  } catch(e) {
+    // Silently fall back to hardcoded values — no disruption for visitors
+  }
+}
